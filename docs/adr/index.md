@@ -26,6 +26,7 @@ Decisions are recorded following [ADR 0001](0001-record-architecture-decisions.m
 | [0020](0020-graph-aware-retrieval.md)                 | Graph-aware retrieval over the curated knowledge graph                   | Accepted                                                 |
 | [0021](0021-llm-provider-boundary.md)                 | LLM provider boundary for API-based models                               | Accepted                                                 |
 | [0022](0022-agentic-graph-rag.md)                     | Agentic Graph RAG: bounded, read-only graph exploration                  | Accepted                                                 |
+| [0023](0023-pydantic-ai-llm-layer.md)                 | Use PydanticAI for the LLM layer and agent runtime                       | Accepted                                                 |
 
 ## Adding a decision
 
