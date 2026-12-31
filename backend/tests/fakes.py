@@ -324,6 +324,26 @@ class FakePapersRepository:
         self.papers[paper_id] = updated
         return updated
 
+    def update_status(
+        self,
+        paper_id: str,
+        status: PaperStatus,
+        *,
+        ingest_error: str | None = None,
+    ) -> PaperRecord | None:
+        paper = self.papers.get(paper_id)
+        if paper is None:
+            return None
+        normalized_error = ingest_error.strip() if ingest_error is not None else ""
+        updated = replace(
+            paper,
+            status=status,
+            ingest_error=normalized_error or None,
+            updated_at=datetime.now(UTC).isoformat(),
+        )
+        self.papers[paper_id] = updated
+        return updated
+
     def suggest_candidates(
         self,
         *,

@@ -30,14 +30,15 @@ Conflict policy
   carry context, and missing context is filled from the other edge. Resulting
   self-loops between stub and target are dropped. Paper-to-paper citations
   (incoming and outgoing) and note-to-paper citations are handled.
-- Any relationship type or property on the stub/target or on the stub's
-  derived sections, chunks and figures outside the explicit allowlists below
-  aborts the merge instead of being silently dropped.
+- Any relationship type or node/relationship property on the stub/target or
+  on the stub's derived sections, chunks and figures outside the explicit
+  allowlists below aborts the merge instead of being silently dropped.
 - Any failure rolls back the whole transaction, leaving both papers unchanged.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -113,6 +114,58 @@ _DERIVED_ALLOWED_PROPERTIES: dict[str, frozenset[str]] = {
     "HAS_CHUNK": frozenset({"order"}),
     "HAS_FIGURE": frozenset({"order"}),
     "PART_OF": frozenset(),
+}
+
+# Node properties allowed on the merged papers and the stub's derived nodes.
+# Embedding properties are modeled on Paper/Chunk/Figure (and allowed on all
+# known labels for forward compatibility); unknown node properties abort so a
+# merge cannot silently discard data it does not understand.
+_EMBEDDING_PROPERTY_PATTERN = re.compile(r"^emb_[A-Za-z0-9_]+$")
+_PAPER_NODE_LABELS: frozenset[str] = frozenset({"Paper"})
+_DERIVED_NODE_LABELS: frozenset[str] = frozenset({"Section", "Chunk", "Figure"})
+_NODE_ALLOWED_PROPERTIES: dict[str, frozenset[str]] = {
+    "Paper": frozenset(
+        {
+            "id",
+            "title",
+            "venue",
+            "year",
+            "abstract",
+            "type",
+            "manual_fields",
+            "auto_title",
+            "auto_venue",
+            "auto_year",
+            "auto_abstract",
+            "doi",
+            "arxiv_id",
+            "openalex_id",
+            "zotero_key",
+            "external_ids",
+            "status",
+            "source",
+            "pdf_blob",
+            "ingest_error",
+            "created_at",
+            "updated_at",
+            "embedding_meta",
+        }
+    ),
+    "Section": frozenset({"id", "title", "kind", "order", "embedding_meta"}),
+    "Chunk": frozenset({"id", "text", "order", "token_count", "embedding_meta"}),
+    "Figure": frozenset(
+        {
+            "id",
+            "label",
+            "caption",
+            "ocr_text",
+            "page",
+            "bbox",
+            "image_blob",
+            "order",
+            "embedding_meta",
+        }
+    ),
 }
 
 _MERGE_PAPER_RELATIONSHIPS_QUERY = """
@@ -196,6 +249,10 @@ class StubMergeUnsupportedRelationshipError(RuntimeError):
     def __init__(self, message: str, details: Mapping[str, Any] | None = None) -> None:
         self.details = dict(details or {})
         super().__init__(message)
+
+
+class StubMergeUnsupportedNodePropertyError(StubMergeUnsupportedRelationshipError):
+    """Raised when a node property outside the merge allowlist would be lost."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -713,6 +770,72 @@ def _validate_relationships(
         )
 
 
+def _validate_node_properties(
+    labels: frozenset[str],
+    props: Mapping[str, Any],
+    *,
+    allowed_labels: frozenset[str],
+    scope: str,
+    node_id: Any,
+) -> None:
+    known_labels = [label for label in labels if label in allowed_labels]
+    if not known_labels:
+        return
+    allowed = set().union(*(_NODE_ALLOWED_PROPERTIES[label] for label in known_labels))
+    unexpected = sorted(
+        str(key)
+        for key in props
+        if str(key) not in allowed and not _EMBEDDING_PROPERTY_PATTERN.fullmatch(str(key))
+    )
+    if unexpected:
+        raise StubMergeUnsupportedNodePropertyError(
+            f"Unsupported node property in stub merge: {', '.join(unexpected)}",
+            {
+                "scope": scope,
+                "id": node_id,
+                "labels": sorted(labels),
+                "properties": unexpected,
+            },
+        )
+
+
+def _validate_paper_node_properties(stub_node: _PaperNode, target_node: _PaperNode) -> None:
+    _validate_node_properties(
+        stub_node.labels,
+        stub_node.props,
+        allowed_labels=_PAPER_NODE_LABELS,
+        scope="stub",
+        node_id=stub_node.props.get("id"),
+    )
+    _validate_node_properties(
+        target_node.labels,
+        target_node.props,
+        allowed_labels=_PAPER_NODE_LABELS,
+        scope="target",
+        node_id=target_node.props.get("id"),
+    )
+
+
+def _validate_derived_node_properties(tx: GraphTransaction, derived_node_ids: list[str]) -> None:
+    if not derived_node_ids:
+        return
+    rows = tx.run(
+        "MATCH (n) WHERE n.id IN $node_ids "
+        "RETURN n.id AS id, labels(n) AS labels, properties(n) AS props "
+        "ORDER BY id",
+        {"node_ids": derived_node_ids},
+    )
+    for row in rows:
+        labels = frozenset(str(label) for label in (row["labels"] or []))
+        _validate_node_properties(
+            labels,
+            dict(row["props"] or {}),
+            allowed_labels=_DERIVED_NODE_LABELS,
+            scope="stub_derived",
+            node_id=row.get("id"),
+        )
+
+
 def _category_ids(tx: GraphTransaction, paper_id: str) -> tuple[str, ...]:
     rows = tx.run(
         "MATCH (:Paper {id: $paper_id})-[:IN_CATEGORY]->(c:Category) "
@@ -1064,6 +1187,7 @@ class PaperMergeRepository:
         stub_props = stub_node.props
         target_props = target_node.props
         _validate_statuses(stub_props, target_props)
+        _validate_paper_node_properties(stub_node, target_node)
         metadata_plan = plan_metadata_merge(stub_props, target_props)
 
         sections = _stub_sections(tx, stub_id)
@@ -1074,6 +1198,7 @@ class PaperMergeRepository:
             | {figure.id for figure in figures}
             | set(chunk_ids)
         )
+        _validate_derived_node_properties(tx, derived_node_ids)
         _validate_relationships(
             tx,
             stub_id,

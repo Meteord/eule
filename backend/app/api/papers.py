@@ -100,6 +100,20 @@ def _paper_response(
     )
 
 
+def _normalize_category_filter(value: str | None) -> str | None:
+    if value is None:
+        return None
+    category = value.strip()
+    if not category:
+        raise ApiError(
+            422,
+            "validation_error",
+            "Request validation failed",
+            {"errors": [{"loc": ["query", "category"], "msg": "must not be blank"}]},
+        )
+    return category
+
+
 def _enrich_papers(
     records: list[PaperRecord] | tuple[PaperRecord, ...],
     *,
@@ -151,7 +165,7 @@ def list_papers(
         offset=offset,
         status=status,
         year=year,
-        category=category,
+        category=_normalize_category_filter(category),
     )
     return PaperListResponse(
         items=_enrich_papers(
