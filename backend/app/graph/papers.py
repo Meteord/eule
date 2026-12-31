@@ -153,6 +153,7 @@ class PaperRepositoryProtocol(Protocol):
         offset: int = 0,
         status: PaperStatus | None = None,
         year: int | None = None,
+        category: str | None = None,
     ) -> PaperPage: ...
 
     def upsert(self, data: PaperUpsertInput) -> PaperUpsertResult: ...
@@ -360,6 +361,7 @@ class PapersRepository:
         offset: int = 0,
         status: PaperStatus | None = None,
         year: int | None = None,
+        category: str | None = None,
     ) -> PaperPage:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_PAGE_SIZE:
             raise ValueError(f"limit must be between 1 and {MAX_PAGE_SIZE}")
@@ -369,6 +371,10 @@ class PapersRepository:
             raise ValueError(f"Unknown paper status: {status!r}")
         if year is not None and (isinstance(year, bool) or not isinstance(year, int)):
             raise ValueError("year must be an integer")
+        if category is not None:
+            if not isinstance(category, str) or not category.strip():
+                raise ValueError("category must not be blank")
+            category = category.strip()
 
         filters: list[str] = []
         parameters: dict[str, Any] = {"limit": limit, "offset": offset}
@@ -378,6 +384,14 @@ class PapersRepository:
         if year is not None:
             filters.append("p.year = $year")
             parameters["year"] = year
+        if category is not None:
+            # The paper's category is the requested category or one of its
+            # descendants (upward SUBCATEGORY_OF path to the requested node).
+            filters.append(
+                "EXISTS { MATCH (p)-[:IN_CATEGORY]->(c:Category)"
+                "-[:SUBCATEGORY_OF*0..]->(:Category {id: $category}) }"
+            )
+            parameters["category"] = category
         where = f"WHERE {' AND '.join(filters)}" if filters else ""
         count_query = f"MATCH (p:Paper) {where} RETURN count(p) AS total"
         page_query = (

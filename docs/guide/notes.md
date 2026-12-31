@@ -27,9 +27,10 @@ Notes are where your own thinking lives. A **Note** is a knowledge atom with the
 Notes are created and edited through the note editor (a dialog/drawer opened from a paper, section, figure or note): Markdown editing with preview, kind selector, citation picker and typed links. The API is:
 
 - `POST /api/v1/notes` with `kind`, `title`, `body`, `parent` (`{type, id}`), optional `citations` (paper ids) and `links` (`[{type, note_id}]`). The note gets one `PART_OF` edge to its parent, a `WROTE` edge from the current user, manual citation edges and the typed links.
-- `GET /api/v1/notes/{id}` returns the note with its parent, direct citation paper ids and outgoing typed links.
-- `PATCH /api/v1/notes/{id}` updates any of `kind`, `title`, `body`, `parent`, `citations` or `links`. Omitted fields stay unchanged; providing `citations` or `links` replaces that full set. Reparenting must be explicit.
-- `GET /api/v1/notes?parent=<type>:<id>` lists the direct notes on a parent, where `<type>` is `paper`, `section`, `figure` or `note` and `<id>` is its UUID (for example `parent=paper:11111111-1111-1111-1111-111111111111`). Results are paginated with `limit` and `offset` (`items`, `limit`, `offset`, `total`).
+- `GET /api/v1/notes/{id}` returns the note with its parent, direct citation paper ids, outgoing typed links, `category_ids` and your `rating` (or `null`).
+- `PATCH /api/v1/notes/{id}` updates any of `kind`, `title`, `body`, `parent`, `citations` or `links`. Omitted fields stay unchanged; providing `citations` or `links` replaces that full set. Reparenting must be explicit. The response also carries `category_ids` and `rating`.
+- `GET /api/v1/notes?parent=<type>:<id>` lists the direct notes on a parent, where `<type>` is `paper`, `section`, `figure` or `note` and `<id>` is its UUID (for example `parent=paper:11111111-1111-1111-1111-111111111111`). Results are paginated with `limit` and `offset` (`items`, `limit`, `offset`, `total`); items include `category_ids` and `rating`.
+- Category membership uses `POST/DELETE /api/v1/notes/{id}/categories/{categoryId}` and ratings use `PUT /api/v1/notes/{id}/rating`; see [Categories & ratings](./categories.md).
 - `DELETE /api/v1/notes/{id}` deletes a note that has no child notes.
 
 Missing notes or targets return the `404` envelope, invalid kinds/link types/payloads return `422`, and hierarchy cycles or deleting a note that still has child notes return `409`.

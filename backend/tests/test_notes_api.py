@@ -243,6 +243,8 @@ def test_get_note_returns_detail_and_missing_returns_404_envelope() -> None:
         "links": [{"type": "RELATED_TO", "note_id": TARGET_ID}],
         "created_at": note.created_at,
         "updated_at": note.updated_at,
+        "category_ids": [],
+        "rating": None,
     }
     assert missing.status_code == 404
     assert missing.json() == {

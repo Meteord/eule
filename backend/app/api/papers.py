@@ -1,11 +1,18 @@
 """Paper read and manual metadata update endpoints (ADR 0015, ADR 0016)."""
 
-from typing import Annotated, Any, cast
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.api.dependencies import (
+    get_categories_repository,
+    get_current_user_id,
+    get_papers_repository,
+    get_ratings_repository,
+)
 from app.api.errors import ApiError, ErrorResponse
+from app.graph.categories import CategoryRepositoryProtocol
 from app.graph.papers import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -14,6 +21,7 @@ from app.graph.papers import (
     PaperRepositoryProtocol,
     PaperStatus,
 )
+from app.graph.ratings import RatingRepositoryProtocol
 
 router = APIRouter(tags=["papers"])
 
@@ -36,6 +44,8 @@ class PaperResponse(BaseModel):
     ingest_error: str | None = None
     created_at: str
     updated_at: str
+    category_ids: list[str] = Field(default_factory=list)
+    rating: int | None = None
 
 
 class PaperListResponse(BaseModel):
@@ -61,7 +71,12 @@ class PaperUpdateRequest(BaseModel):
         return value
 
 
-def _paper_response(record: PaperRecord) -> PaperResponse:
+def _paper_response(
+    record: PaperRecord,
+    *,
+    category_ids: list[str] | None = None,
+    rating: int | None = None,
+) -> PaperResponse:
     return PaperResponse(
         id=record.id,
         title=record.title,
@@ -80,11 +95,29 @@ def _paper_response(record: PaperRecord) -> PaperResponse:
         ingest_error=record.ingest_error,
         created_at=record.created_at,
         updated_at=record.updated_at,
+        category_ids=list(category_ids or []),
+        rating=rating,
     )
 
 
-def get_papers_repository(request: Request) -> PaperRepositoryProtocol:
-    return cast(PaperRepositoryProtocol, request.app.state.papers_repository)
+def _enrich_papers(
+    records: list[PaperRecord] | tuple[PaperRecord, ...],
+    *,
+    categories: CategoryRepositoryProtocol,
+    ratings: RatingRepositoryProtocol,
+    user_id: str,
+) -> list[PaperResponse]:
+    ids = [record.id for record in records]
+    category_map = categories.category_ids_for_targets("paper", ids)
+    rating_map = ratings.get_ratings("paper", ids, user_id=user_id) if ids else {}
+    return [
+        _paper_response(
+            record,
+            category_ids=list(category_map.get(record.id, ())),
+            rating=(rating_map[record.id].relevance if record.id in rating_map else None),
+        )
+        for record in records
+    ]
 
 
 @router.get(
@@ -95,14 +128,38 @@ def get_papers_repository(request: Request) -> PaperRepositoryProtocol:
 )
 def list_papers(
     repository: Annotated[PaperRepositoryProtocol, Depends(get_papers_repository)],
+    categories: Annotated[CategoryRepositoryProtocol, Depends(get_categories_repository)],
+    ratings: Annotated[RatingRepositoryProtocol, Depends(get_ratings_repository)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     offset: Annotated[int, Query(ge=0)] = 0,
     status: Annotated[PaperStatus | None, Query()] = None,
     year: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    category: Annotated[
+        str | None,
+        Query(
+            min_length=1,
+            description=(
+                "Filter papers by category id, including all descendant categories "
+                "in the taxonomy tree."
+            ),
+        ),
+    ] = None,
 ) -> PaperListResponse:
-    page = repository.list(limit=limit, offset=offset, status=status, year=year)
+    page = repository.list(
+        limit=limit,
+        offset=offset,
+        status=status,
+        year=year,
+        category=category,
+    )
     return PaperListResponse(
-        items=[_paper_response(item) for item in page.items],
+        items=_enrich_papers(
+            page.items,
+            categories=categories,
+            ratings=ratings,
+            user_id=user_id,
+        ),
         limit=page.limit,
         offset=page.offset,
         total=page.total,
@@ -118,11 +175,19 @@ def list_papers(
 def get_paper(
     paper_id: str,
     repository: Annotated[PaperRepositoryProtocol, Depends(get_papers_repository)],
+    categories: Annotated[CategoryRepositoryProtocol, Depends(get_categories_repository)],
+    ratings: Annotated[RatingRepositoryProtocol, Depends(get_ratings_repository)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
 ) -> PaperResponse:
     record = repository.get(paper_id)
     if record is None:
         raise ApiError(404, "not_found", "Paper not found", {"id": paper_id})
-    return _paper_response(record)
+    return _enrich_papers(
+        [record],
+        categories=categories,
+        ratings=ratings,
+        user_id=user_id,
+    )[0]
 
 
 @router.patch(
@@ -135,9 +200,17 @@ def update_paper(
     paper_id: str,
     payload: PaperUpdateRequest,
     repository: Annotated[PaperRepositoryProtocol, Depends(get_papers_repository)],
+    categories: Annotated[CategoryRepositoryProtocol, Depends(get_categories_repository)],
+    ratings: Annotated[RatingRepositoryProtocol, Depends(get_ratings_repository)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
 ) -> PaperResponse:
     changes = payload.model_dump(exclude_unset=True)
     record = repository.update_manual_metadata(paper_id, changes)
     if record is None:
         raise ApiError(404, "not_found", "Paper not found", {"id": paper_id})
-    return _paper_response(record)
+    return _enrich_papers(
+        [record],
+        categories=categories,
+        ratings=ratings,
+        user_id=user_id,
+    )[0]

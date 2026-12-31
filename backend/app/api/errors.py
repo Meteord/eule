@@ -11,6 +11,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.graph.categories import (
+    CategoryHasChildrenError,
+    CategoryHierarchyCycleError,
+    CategoryTargetNotFoundError,
+    CategoryValidationError,
+)
 from app.graph.notes import (
     NoteHasChildrenError,
     NoteHierarchyCycleError,
@@ -18,6 +24,7 @@ from app.graph.notes import (
     NoteValidationError,
 )
 from app.graph.papers import PaperConflictError
+from app.graph.ratings import RatingTargetNotFoundError, RatingValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +138,34 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(NoteHasChildrenError)
     async def _handle_note_children(_: Request, exc: NoteHasChildrenError) -> JSONResponse:
         return error_response(409, "note_has_children", str(exc), exc.details)
+
+    @app.exception_handler(CategoryValidationError)
+    async def _handle_category_validation(_: Request, exc: CategoryValidationError) -> JSONResponse:
+        return error_response(422, "validation_error", str(exc), exc.details)
+
+    @app.exception_handler(CategoryTargetNotFoundError)
+    async def _handle_category_target_missing(
+        _: Request, exc: CategoryTargetNotFoundError
+    ) -> JSONResponse:
+        return error_response(404, "not_found", str(exc), exc.details)
+
+    @app.exception_handler(CategoryHierarchyCycleError)
+    async def _handle_category_cycle(_: Request, exc: CategoryHierarchyCycleError) -> JSONResponse:
+        return error_response(409, "category_hierarchy_cycle", str(exc), exc.details)
+
+    @app.exception_handler(CategoryHasChildrenError)
+    async def _handle_category_children(_: Request, exc: CategoryHasChildrenError) -> JSONResponse:
+        return error_response(409, "category_has_children", str(exc), exc.details)
+
+    @app.exception_handler(RatingValidationError)
+    async def _handle_rating_validation(_: Request, exc: RatingValidationError) -> JSONResponse:
+        return error_response(422, "validation_error", str(exc), exc.details)
+
+    @app.exception_handler(RatingTargetNotFoundError)
+    async def _handle_rating_target_missing(
+        _: Request, exc: RatingTargetNotFoundError
+    ) -> JSONResponse:
+        return error_response(404, "not_found", str(exc), exc.details)
 
     @app.exception_handler(Exception)
     async def _handle_unexpected_error(_: Request, exc: Exception) -> JSONResponse:

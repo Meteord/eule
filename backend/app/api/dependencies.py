@@ -1,0 +1,33 @@
+"""Shared FastAPI dependencies for repositories and the acting user (ADR 0006)."""
+
+from typing import cast
+
+from fastapi import Request
+
+from app.graph.categories import CategoryRepositoryProtocol
+from app.graph.notes import NoteRepositoryProtocol
+from app.graph.papers import PaperRepositoryProtocol
+from app.graph.ratings import RatingRepositoryProtocol
+from app.graph.schema import LOCAL_USER_ID
+
+
+def get_papers_repository(request: Request) -> PaperRepositoryProtocol:
+    return cast(PaperRepositoryProtocol, request.app.state.papers_repository)
+
+
+def get_notes_repository(request: Request) -> NoteRepositoryProtocol:
+    return cast(NoteRepositoryProtocol, request.app.state.notes_repository)
+
+
+def get_categories_repository(request: Request) -> CategoryRepositoryProtocol:
+    return cast(CategoryRepositoryProtocol, request.app.state.categories_repository)
+
+
+def get_ratings_repository(request: Request) -> RatingRepositoryProtocol:
+    return cast(RatingRepositoryProtocol, request.app.state.ratings_repository)
+
+
+def get_current_user_id() -> str:
+    """Return the acting user id; the seeded local user until auth exists (ADR 0006)."""
+
+    return LOCAL_USER_ID
