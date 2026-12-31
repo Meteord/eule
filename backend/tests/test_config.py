@@ -93,3 +93,51 @@ def test_password_is_not_in_settings_repr(monkeypatch: pytest.MonkeyPatch) -> No
 
     assert "super-secret-value" not in repr(settings)
     assert "super-secret-value" not in str(settings)
+
+
+def test_blob_dir_defaults_to_repository_var_directory(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.blob_dir == (REPO_ROOT / "var" / "blobs").resolve()
+
+
+def test_blob_dir_loads_from_environment_and_resolves_relative_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_BLOB_DIR", "./custom/blobs")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.blob_dir == (REPO_ROOT / "custom" / "blobs").resolve()
+
+
+def test_blob_dir_accepts_absolute_path_and_expands_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_BLOB_DIR", str(tmp_path / "blobs"))
+
+    settings = Settings(_env_file=None)
+
+    assert settings.blob_dir == (tmp_path / "blobs").resolve()
+    assert (
+        Settings(
+            _env_file=None,
+            blob_dir=Path("~/eule-blobs"),
+        ).blob_dir
+        == Path("~/eule-blobs").expanduser().resolve()
+    )
+
+
+@pytest.mark.parametrize("blob_dir", ["", "   "])
+def test_blank_blob_dir_is_rejected(blob_dir: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_BLOB_DIR", blob_dir)
+
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None)
+
+    assert "must not be empty" in str(exc_info.value)

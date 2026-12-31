@@ -10,7 +10,7 @@ Eule keeps state in two places plus its configuration. Back them up together:
 | What                      | Where                                    | Notes                                                                                  |
 | ------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------- |
 | Neo4j database            | `neo4j_data` volume in the compose stack | The system of record: papers, sections, figures, notes, categories, ratings, citations |
-| Blob directory            | `EULE_BLOB_DIR` (default `./var/blobs`)  | PDFs and figure crops, content-addressed by SHA-256                                    |
+| Blob directory            | `EULE_BLOB_DIR` (default `var/blobs`)    | PDFs and figure crops, content-addressed by SHA-256                                    |
 | Configuration and secrets | root `.env`                              | Contains passwords and API keys; store securely, never in the repo                     |
 
 `EULE_QUEUE_DB_PATH` (the SQLite queue) is **not** a system of record. It only holds pending jobs; losing it loses queued work, which can be re-enqueued from paper status.

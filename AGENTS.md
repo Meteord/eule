@@ -13,6 +13,7 @@ backend/                 uv project: FastAPI app, worker, tests, evals
   app/api/               routers and request/response schemas
   app/core/              settings (env), security
   app/graph/             Neo4j driver, repositories, schema/index setup — all Cypher
+  app/storage/           BlobStore interface and filesystem blob implementation
   app/ingest/            source adapters and pipeline stages (to be added)
   app/search/            embedding spaces, providers, retrieval, fusion (to be added)
   app/workers/           queue consumer / job definitions (to be added)
@@ -125,6 +126,7 @@ Local ports: SPA 5173, docs 5174, API 8000, Neo4j 7687 bolt / 7474 browser, GROB
 | Change | Location |
 |---|---|
 | New ingestion source | `backend/app/ingest/sources/` (implement the source adapter interface) |
+| New blob storage backend | `backend/app/storage/` (implement the `BlobStore` interface; keep paths internal) |
 | New pipeline stage or extraction logic | `backend/app/ingest/`, enqueued via worker |
 | New search mode or fusion logic | `backend/app/search/`, plus an eval case if ranking changes |
 | New graph label, relationship or property | ADR 0004/0005 + `backend/app/graph/` + API schemas |
