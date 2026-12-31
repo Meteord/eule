@@ -13,6 +13,10 @@ docs/architecture.md     living architecture document
 docs/adr/                ADRs (index: docs/adr/README.md)
 infra/compose.yaml       Podman compose stack: neo4j + grobid
 .env.example             documented environment variables (copy to .env)
+.github/                 issue/PR templates, CI workflow, Dependabot
+.pre-commit-config.yaml  git hooks: secret scan, hygiene, YAML, ruff
+.secrets.baseline        detect-secrets baseline
+.yamllint.yml            yamllint configuration
 AGENTS.md, README.md, LICENSE
 ```
 
@@ -33,6 +37,16 @@ frontend/                Vue 3 + Vite + TypeScript SPA (Vuetify 3)
 ```
 
 ## Commands
+
+**Git hooks** (once per clone; use for every change):
+
+```bash
+uv tool install pre-commit   # only if pre-commit is not installed yet
+pre-commit install
+pre-commit run --all-files
+```
+
+Hooks run on `git commit`. `no-commit-to-branch` blocks direct commits to `main`; work on a branch. CI repeats the hooks and runs a gitleaks secret scan.
 
 **Containers — Podman only.** Never use `docker` / `docker compose` in commands, scripts or docs. Run from the repository root:
 
@@ -100,6 +114,7 @@ Local ports: SPA 5173, API 8000, Neo4j 7687 bolt / 7474 browser, GROBID 8070.
 
 ## Definition of done
 
+- `pre-commit run --all-files` is clean, and CI is green.
 - Affected tests pass; `ruff check`/`ruff format` (backend) and `pnpm lint`/type check (frontend) are clean.
 - Retrieval-affecting changes: evaluation run recorded (recall@k, MRR, nDCG@10) per ADR 0009.
 - `docs/architecture.md` updated when design changed; new ADR added and indexed when a decision was made.
