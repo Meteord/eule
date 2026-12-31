@@ -243,6 +243,10 @@ def test_get_note_returns_detail_and_missing_returns_404_envelope() -> None:
         "links": [{"type": "RELATED_TO", "note_id": TARGET_ID}],
         "created_at": note.created_at,
         "updated_at": note.updated_at,
+        "detached_from_type": None,
+        "detached_from_id": None,
+        "detached_from_label": None,
+        "detached_from_snapshot": None,
         "category_ids": [],
         "rating": None,
     }
@@ -254,6 +258,30 @@ def test_get_note_returns_detail_and_missing_returns_404_envelope() -> None:
             "details": {"id": "missing-id"},
         }
     }
+
+
+def test_get_note_exposes_detached_anchor_context() -> None:
+    note = make_note_record(
+        note_id=NOTE_ID,
+        title="Detached note",
+        body="Body",
+        parent=NoteParent(type="paper", id=PAPER_ID),
+        detached_from_type="section",
+        detached_from_id=SECTION_ID,
+        detached_from_label="Old section",
+        detached_from_snapshot="methods: Old section",
+    )
+    repository = FakeNotesRepository([note])
+
+    with _client(repository) as client:
+        response = client.get(f"/api/v1/notes/{NOTE_ID}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["detached_from_type"] == "section"
+    assert body["detached_from_id"] == SECTION_ID
+    assert body["detached_from_label"] == "Old section"
+    assert body["detached_from_snapshot"] == "methods: Old section"
 
 
 def test_patch_note_updates_fields_and_replaces_collections() -> None:

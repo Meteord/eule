@@ -150,6 +150,10 @@ class NoteResponse(BaseModel):
     links: list[NoteLinkModel] = Field(default_factory=list)
     created_at: str
     updated_at: str
+    detached_from_type: str | None = None
+    detached_from_id: str | None = None
+    detached_from_label: str | None = None
+    detached_from_snapshot: str | None = None
     category_ids: list[str] = Field(default_factory=list)
     rating: int | None = None
 
@@ -177,6 +181,10 @@ def _note_response(
         links=[NoteLinkModel(type=link.type, note_id=link.note_id) for link in record.links],
         created_at=record.created_at,
         updated_at=record.updated_at,
+        detached_from_type=record.detached_from_type,
+        detached_from_id=record.detached_from_id,
+        detached_from_label=record.detached_from_label,
+        detached_from_snapshot=record.detached_from_snapshot,
         category_ids=list(category_ids or []),
         rating=rating,
     )

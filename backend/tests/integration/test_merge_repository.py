@@ -15,6 +15,7 @@ from app.graph.merge import (
     PaperMergeRepository,
     StubMergeConflictError,
     StubMergeTargetNotFoundError,
+    StubMergeUnsupportedNodePropertyError,
     StubMergeUnsupportedRelationshipError,
     StubMergeValidationError,
 )
@@ -975,6 +976,44 @@ def test_merge_rejects_unknown_relationship_types_and_properties_without_changes
         {"section": section_id},
     )
     assert _graph_snapshot(neo4j_client) == before
+
+
+def test_merge_rejects_unknown_node_properties_without_changes(
+    neo4j_client: Neo4jClient, repos: Repos
+) -> None:
+    stub = _make_stub(repos.papers, "Stub")
+    target = _make_paper(repos.papers, "Target", status="ready")
+    repos.structure.replace_paper_structure(
+        stub.id,
+        PaperStructure(
+            sections=(SectionInput(kind="methods", title="Methods", order=0),),
+        ),
+    )
+    section_id = str(
+        neo4j_client.query(
+            "MATCH (:Paper {id: $id})-[:HAS_SECTION]->(s:Section) RETURN s.id AS id",
+            {"id": stub.id},
+        )[0]["id"]
+    )
+    before = _graph_snapshot(neo4j_client)
+
+    for label, node_id in (
+        ("Paper", stub.id),
+        ("Paper", target.id),
+        ("Section", section_id),
+    ):
+        neo4j_client.execute_write(
+            f"MATCH (n:{label} {{id: $id}}) SET n.custom_property = 'value'",
+            {"id": node_id},
+        )
+        with pytest.raises(StubMergeUnsupportedNodePropertyError) as exc_info:
+            repos.merge.merge_stub(stub.id, target.id)
+        assert "custom_property" in str(exc_info.value)
+        neo4j_client.execute_write(
+            f"MATCH (n:{label} {{id: $id}}) REMOVE n.custom_property",
+            {"id": node_id},
+        )
+        assert _graph_snapshot(neo4j_client) == before
 
 
 def test_merge_rejects_invalid_arguments_and_node_states_without_changes(

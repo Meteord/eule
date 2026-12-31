@@ -99,6 +99,8 @@ def test_list_papers_filters_and_pagination() -> None:
         {"offset": "-1"},
         {"status": "unknown"},
         {"year": "0"},
+        {"category": ""},
+        {"category": "   "},
     ],
 )
 def test_list_papers_invalid_query_returns_422_envelope(params: dict[str, str]) -> None:
@@ -113,6 +115,16 @@ def test_list_papers_invalid_query_returns_422_envelope(params: dict[str, str]) 
     assert body["error"]["message"] == "Request validation failed"
     assert body["error"]["details"]["errors"]
     assert repository.list_calls == []
+
+
+def test_list_papers_strips_category_filter_before_repository_lookup() -> None:
+    repository = FakePapersRepository()
+
+    with _client(repository) as client:
+        response = client.get("/api/v1/papers", params={"category": "  cat-id  "})
+
+    assert response.status_code == 200
+    assert repository.list_calls[-1]["category"] == "cat-id"
 
 
 def test_get_paper_returns_metadata_and_manual_fields(paper: PaperRecord) -> None:

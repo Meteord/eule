@@ -162,6 +162,14 @@ class PaperRepositoryProtocol(Protocol):
         self, paper_id: str, changes: Mapping[str, Any]
     ) -> PaperRecord | None: ...
 
+    def update_status(
+        self,
+        paper_id: str,
+        status: PaperStatus,
+        *,
+        ingest_error: str | None = None,
+    ) -> PaperRecord | None: ...
+
     def suggest_candidates(
         self,
         *,
@@ -560,6 +568,62 @@ class PapersRepository:
                 "RETURN p {.*} AS paper"
             )
             updated = tx.run(statement, {"id": paper_id, "updates": updates})
+            return _record_from_node(updated[0]["paper"])
+
+        return self._client.run_write(work)
+
+    def update_status(
+        self,
+        paper_id: str,
+        status: PaperStatus,
+        *,
+        ingest_error: str | None = None,
+    ) -> PaperRecord | None:
+        """Set a paper's processing status and failure reason.
+
+        ``ingest_error`` is stored when provided and cleared when omitted, so
+        advancing or retrying a paper never leaves a stale failure message.
+        """
+
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ValueError("paper_id must not be blank")
+        normalized_paper_id = paper_id.strip()
+        if status not in PAPER_STATUSES:
+            raise ValueError(f"Unknown paper status: {status!r}")
+        if ingest_error is not None and not isinstance(ingest_error, str):
+            raise ValueError("ingest_error must be a string or None")
+        normalized_error = _clean_text(ingest_error)
+
+        def work(tx: GraphTransaction) -> PaperRecord | None:
+            rows = tx.run(_GET_PAPER_QUERY, {"id": normalized_paper_id})
+            if not rows:
+                return None
+            now = _now()
+            if normalized_error is None:
+                updated = tx.run(
+                    "MATCH (p:Paper {id: $id}) "
+                    "SET p.status = $status, p.updated_at = $updated_at "
+                    "REMOVE p.ingest_error "
+                    "RETURN p {.*} AS paper",
+                    {
+                        "id": normalized_paper_id,
+                        "status": status,
+                        "updated_at": now,
+                    },
+                )
+            else:
+                updated = tx.run(
+                    "MATCH (p:Paper {id: $id}) "
+                    "SET p.status = $status, p.ingest_error = $ingest_error, "
+                    "p.updated_at = $updated_at "
+                    "RETURN p {.*} AS paper",
+                    {
+                        "id": normalized_paper_id,
+                        "status": status,
+                        "ingest_error": normalized_error,
+                        "updated_at": now,
+                    },
+                )
             return _record_from_node(updated[0]["paper"])
 
         return self._client.run_write(work)

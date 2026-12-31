@@ -222,6 +222,35 @@ def test_upsert_upgrades_stub_in_place_and_keeps_non_empty_metadata(
     assert no_downgrade.status == "ready"
 
 
+def test_update_status_tracks_stage_failure_and_retry_clear(
+    repository: PapersRepository, neo4j_client: Neo4jClient
+) -> None:
+    paper = repository.upsert(PaperUpsertInput(title="Pipeline", status="queued")).paper
+
+    fetching = repository.update_status(paper.id, "fetching")
+    assert fetching is not None
+    assert fetching.status == "fetching"
+    assert fetching.ingest_error is None
+
+    failed = repository.update_status(paper.id, "failed", ingest_error="GROBID unavailable")
+    assert failed is not None
+    assert failed.status == "failed"
+    assert failed.ingest_error == "GROBID unavailable"
+
+    retried = repository.update_status(paper.id, "queued")
+    assert retried is not None
+    assert retried.status == "queued"
+    assert retried.ingest_error is None
+    keys = neo4j_client.query("MATCH (p:Paper {id: $id}) RETURN keys(p) AS keys", {"id": paper.id})[
+        0
+    ]["keys"]
+    assert "ingest_error" not in keys
+
+    assert repository.update_status("missing-id", "ready") is None
+    with pytest.raises(ValueError):
+        repository.update_status(" ", "ready")
+
+
 def test_patch_sets_replaces_and_clears_manual_fields(
     repository: PapersRepository,
 ) -> None:
