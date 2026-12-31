@@ -41,6 +41,7 @@ from app.graph.papers import (
     PaperPage,
     PaperRecord,
     PaperStatus,
+    PaperStubInput,
     PaperUpsertInput,
     PaperUpsertResult,
     normalize_arxiv_id,
@@ -378,6 +379,83 @@ class FakePapersRepository:
         updated = replace(existing, **updates)
         self.papers[updated.id] = updated
         return PaperUpsertResult(paper=updated, created=False)
+
+    def find_references(
+        self, references: Iterable[PaperStubInput]
+    ) -> tuple[PaperRecord | None, ...]:
+        normalized_references = tuple(references)
+        results: list[PaperRecord | None] = []
+        for reference in normalized_references:
+            identifiers = {
+                "doi": normalize_doi(reference.doi),
+                "arxiv_id": normalize_arxiv_id(reference.arxiv_id),
+                "openalex_id": normalize_openalex_id(reference.openalex_id),
+            }
+            matches: dict[str, PaperRecord] = {}
+            conflicts: dict[str, str] = {}
+            for identifier, value in identifiers.items():
+                if value is None:
+                    continue
+                for paper in self.papers.values():
+                    if getattr(paper, identifier) == value:
+                        matches[paper.id] = paper
+                        conflicts[f"{identifier}={value}"] = paper.id
+            if len(matches) > 1:
+                raise PaperConflictError(conflicts)
+            if matches:
+                results.append(next(iter(matches.values())))
+                continue
+            key = reference.reference_key
+            found = None
+            if key is not None:
+                for paper in self.papers.values():
+                    if paper.external_ids.get("citation_reference_key") == key:
+                        found = paper
+                        break
+            results.append(found)
+        return tuple(results)
+
+    def apply_automatic_metadata(self, paper_id: str, data: PaperUpsertInput) -> PaperRecord | None:
+        existing = self.papers.get(paper_id)
+        if existing is None:
+            return None
+        identifiers: dict[str, str | None] = {
+            "doi": normalize_doi(data.doi),
+            "arxiv_id": normalize_arxiv_id(data.arxiv_id),
+            "openalex_id": normalize_openalex_id(data.openalex_id),
+            "zotero_key": normalize_zotero_key(data.zotero_key),
+        }
+        conflicts: dict[str, str] = {}
+        for identifier, value in identifiers.items():
+            if value is None:
+                continue
+            for paper in self.papers.values():
+                if paper.id != paper_id and getattr(paper, identifier) == value:
+                    conflicts[f"{identifier}={value}"] = paper.id
+        if conflicts:
+            raise PaperConflictError(conflicts)
+        updates: dict[str, Any] = {}
+        for identifier, value in identifiers.items():
+            if value is not None and not getattr(existing, identifier):
+                updates[identifier] = value
+        manual = set(existing.manual_fields)
+        normalized_values: dict[str, object] = {
+            "title": self._clean_text(data.title),
+            "venue": self._clean_text(data.venue),
+            "year": self._clean_year(data.year),
+            "abstract": self._clean_text(data.abstract),
+        }
+        for field_name in EDITABLE_FIELDS:
+            value = normalized_values[field_name]
+            if value is None:
+                continue
+            updates[f"auto_{field_name}"] = value
+            if field_name not in manual:
+                updates[field_name] = value
+        updates["updated_at"] = datetime.now(UTC).isoformat()
+        updated = replace(existing, **updates)
+        self.papers[updated.id] = updated
+        return updated
 
     def update_manual_metadata(
         self, paper_id: str, changes: Mapping[str, Any]

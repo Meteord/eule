@@ -11,7 +11,7 @@ Papers enter Eule through the ingestion endpoint:
 - `POST /api/v1/papers/{id}/reingest` — retry or refresh an existing paper
 - `GET /api/v1/jobs/{id}` — job status and error
 
-The request returns `202` with the paper id and its current status; extraction never runs inside the HTTP request. The `/ingest` page in the SPA provides an upload / URL / identifier form and a status list with errors and retry.
+The request returns `202` with the paper id and its current status; extraction never runs inside the HTTP request. `POST /api/v1/papers/{id}/reingest` reuses the paper's active job if one exists; otherwise it sets the paper to `queued` (clearing `ingest_error`), queues a fresh run and returns `202` with `{paper_id, job_id, status}`. A missing paper returns the standard `404` error envelope. The `/ingest` page in the SPA provides an upload / URL / identifier form and a status list with errors and retry.
 
 ## Sources
 
@@ -24,7 +24,7 @@ The request returns `202` with the paper id and its current status; extraction n
 
 ## The pipeline
 
-Each stage is a recorded job step; the paper's `status` reflects the furthest stage reached.
+Each stage is a recorded job step; the paper's `status` reflects the furthest stage reached: `queued` → `fetching` → `parsing` (parse and structure) → `embedding` → `ready`, with `failed` for permanent failures. Blobs are stored before graph references are written.
 
 1. **Resolve** — determine identity, find or create the paper, merge metadata without overwriting non-empty fields with empty ones.
 2. **Fetch** — download the PDF if needed and store it in the blob store keyed by SHA-256.
@@ -33,14 +33,16 @@ Each stage is a recorded job step; the paper's `status` reflects the furthest st
 5. **Embed** — compute vectors for every registered embedding space through the provider boundary: chunks with paper title + section context, paper title + abstract, note title + body, figure caption/OCR text and figure crops in image spaces. Each node stores `emb_<space>` and the producing model in `embedding_meta`; missing or stale vectors are repaired by the idempotent backfill job on the shared queue. Note writes embed best-effort without ever failing the save.
 6. **Finalize** — mark the paper `ready`; citations already point at stable paper or stub identities, so later ingestion of a stub keeps its edges.
 
-Failures set `status = 'failed'` and `ingest_error`; the paper can be retried. Jobs are idempotent: re-ingesting replaces derived content and reuses blobs by content hash, while notes, categories, ratings, manual citations and manual metadata corrections stay untouched. Matching sections and figures keep their IDs so attached notes remain anchored; notes on sections or figures that disappear are moved to the paper with `detached_from_type`, `detached_from_id`, `detached_from_label` and `detached_from_snapshot` context ([ADR 0016](../adr/0016-reingest-preservation-and-stub-merge.md)). The structure write is atomic: invalid input or an error mid-write leaves the previous graph unchanged, including no newly planned citation stubs or edges.
+Metadata-only identifier records (no open-access PDF) skip fetch, parse and structure and finalize as `ready` with metadata and no `pdf_blob`. They can still be embedded through configured text spaces from their title and abstract.
+
+Failures set `status = 'failed'` and `ingest_error`; the paper can be retried with re-ingest. The embed stage is the documented exception: if metadata and structure are already complete, a terminal embedding failure records the error on the job (`last_error`) but leaves the paper `ready`; the missing vectors are repaired by the embedding backfill job (`uv run python -m app.search.backfill`), not by failing the paper. Jobs are idempotent: re-ingesting replaces derived content and reuses blobs by content hash, while notes, categories, ratings, manual citations and manual metadata corrections stay untouched. Matching sections and figures keep their IDs so attached notes remain anchored; notes on sections or figures that disappear are moved to the paper with `detached_from_type`, `detached_from_id`, `detached_from_label` and `detached_from_snapshot` context ([ADR 0016](../adr/0016-reingest-preservation-and-stub-merge.md)). The structure write is atomic: invalid input or an error mid-write leaves the previous graph unchanged, including no newly planned citation stubs or edges.
 
 ## Jobs and retries
 
 Each paper has at most one active ingestion job. Asking to ingest a paper while its job is still queued, running or waiting to retry returns that existing job instead of starting a second one. `GET /api/v1/jobs/{id}` returns the operational record: `id`, `paper_id`, `stage`, `state`, `attempt_count`, `max_attempts`, timestamps (`created_at`, `updated_at`, `started_at`, `finished_at`, `next_attempt_at`) and `last_error`. Job state lives in the SQLite queue database, not in Neo4j ([ADR 0007](../adr/0007-async-ingestion-worker-and-queue.md)).
 
-- Transient failures (temporary upstream/network problems) retry with bounded exponential backoff; `state` is `retrying` and `next_attempt_at` shows when the next attempt is due.
-- Permanent failures stop immediately with `state = 'failed'` and the error recorded in `last_error`; the paper can still be re-requested deliberately.
+- Transient failures (temporary upstream/network problems) retry with bounded exponential backoff within the same job; `state` is `retrying` and `next_attempt_at` shows when the next attempt is due. Retries re-run the idempotent stages in order (so OCR may run again); the paper stays at the furthest pending status reached with the error visible in `ingest_error` until a retry succeeds.
+- Permanent failures stop immediately with `state = 'failed'` and the error recorded in `last_error`, and set the paper to `failed` with `ingest_error` — except a terminal embedding failure after successful structure, where the job records the error but the paper remains `ready` and the embedding backfill repairs missing vectors.
 - If the worker process crashes while a job is running, recovery resets the orphaned job and re-enqueues papers left in a pending status. Losing the queue database only requires re-enqueueing incomplete papers; graph data is untouched.
 
 ## Good to know
