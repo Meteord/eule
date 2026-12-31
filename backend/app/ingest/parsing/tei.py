@@ -24,24 +24,10 @@ from app.ingest.parsing.models import (
     ParsedSection,
     SectionKind,
 )
+from app.ingest.parsing.sections import infer_section_kind
 
 TEI_NAMESPACE = "http://www.tei-c.org/ns/1.0"
 
-_SECTION_KIND_PATTERNS: tuple[tuple[SectionKind, re.Pattern[str]], ...] = (
-    ("abstract", re.compile(r"\babstract\b|\bsummary\b")),
-    ("introduction", re.compile(r"\bintroduction\b|\bbackground\b")),
-    (
-        "methods",
-        re.compile(
-            r"\bmethods?\b|\bmethodolog|\bmaterials and methods\b"
-            r"|\bexperiment|\bapproach\b|\bimplementation\b"
-        ),
-    ),
-    ("results", re.compile(r"\bresults?\b|\bevaluation\b|\bfindings?\b")),
-    ("discussion", re.compile(r"\bdiscussion\b|\bconclusions?\b|\bconcluding\b|\blimitations?\b")),
-    ("references", re.compile(r"\breferences?\b|\bbibliography\b|\bworks cited\b")),
-)
-_SECTION_NUMBER_PREFIX = re.compile(r"^(?:[0-9]+(?:\.[0-9]+)*|[ivxlcdm]+)[.)]?\s+", re.IGNORECASE)
 _YEAR_PATTERN = re.compile(r"\b(1[0-9]{3}|2[0-9]{3})\b")
 
 
@@ -114,17 +100,6 @@ def _optional_text(element: ET.Element | None, *, skip: frozenset[str] = frozens
     if element is None:
         return None
     return _clean_optional(_element_text(element, skip=skip))
-
-
-def infer_section_kind(title: str) -> SectionKind:
-    """Map a section heading to the architecture section-kind vocabulary."""
-
-    normalized = _collapse(title).casefold()
-    normalized = _SECTION_NUMBER_PREFIX.sub("", normalized)
-    for kind, pattern in _SECTION_KIND_PATTERNS:
-        if pattern.search(normalized):
-            return kind
-    return "other"
 
 
 def _paragraph_texts(container: ET.Element) -> str:

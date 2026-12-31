@@ -1,6 +1,15 @@
-"""Parser-neutral document model, GROBID adapter and quality gate (ADR 0008)."""
+"""Parser-neutral document model, GROBID/OCR adapters, quality gate and assets."""
 
-from app.ingest.parsing.factory import build_document_quality_gate
+from app.ingest.parsing.assets import (
+    DEFAULT_FIGURE_CROP_DPI,
+    PdfAssetError,
+    PdfFigureAssetExtractor,
+)
+from app.ingest.parsing.factory import (
+    build_document_parsing_pipeline,
+    build_document_quality_gate,
+    build_mistral_ocr_parser,
+)
 from app.ingest.parsing.grobid import (
     DEFAULT_GROBID_FILENAME,
     GROBID_FULLTEXT_PATH,
@@ -31,9 +40,30 @@ from app.ingest.parsing.models import (
     ParserName,
     SectionKind,
 )
+from app.ingest.parsing.ocr import (
+    DEFAULT_OCR_IMAGE_MIME_TYPE,
+    MISTRAL_OCR_PATH,
+    MistralOcrClient,
+    MistralOcrError,
+    MistralOcrHttpStatusError,
+    MistralOcrInvalidResponseError,
+    MistralOcrParser,
+    MistralOcrResponse,
+    MistralOcrResponseTooLargeError,
+    MistralOcrTimeoutError,
+    MistralOcrTransport,
+    MistralOcrTransportError,
+    OcrPageRenderer,
+    OcrPageRenderError,
+    PyMuPdfOcrPageRenderer,
+    RenderedPage,
+    UrllibMistralOcrTransport,
+    parse_mistral_ocr_page_response,
+)
 from app.ingest.parsing.parser import (
     DocumentParser,
     DocumentParserError,
+    ParserConfigurationError,
     ParserInvalidOutputError,
     ParserTimeoutError,
     ParserTransportError,
@@ -45,15 +75,27 @@ from app.ingest.parsing.pdf_text import (
     PyMuPdfTextLayerExtractor,
     count_text_tokens,
 )
+from app.ingest.parsing.pipeline import DocumentParsingPipeline
 from app.ingest.parsing.quality import DocumentQualityGate, document_body_token_count
-from app.ingest.parsing.tei import TeiParseError, infer_section_kind, parse_grobid_tei
+from app.ingest.parsing.sections import (
+    DEFAULT_PARAGRAPH_WINDOW_TOKENS,
+    OcrPageMarkdown,
+    infer_section_kind,
+    markdown_pages_to_sections,
+)
+from app.ingest.parsing.tei import TeiParseError, parse_grobid_tei
 
 __all__ = [
+    "DEFAULT_FIGURE_CROP_DPI",
     "DEFAULT_GROBID_FILENAME",
+    "DEFAULT_OCR_IMAGE_MIME_TYPE",
+    "DEFAULT_PARAGRAPH_WINDOW_TOKENS",
     "GROBID_FULLTEXT_PATH",
+    "MISTRAL_OCR_PATH",
     "SECTION_KINDS",
     "DocumentParser",
     "DocumentParserError",
+    "DocumentParsingPipeline",
     "DocumentProvenance",
     "DocumentQualityGate",
     "FallbackDecision",
@@ -67,28 +109,51 @@ __all__ = [
     "GrobidTimeoutError",
     "GrobidTransport",
     "GrobidTransportError",
+    "MistralOcrClient",
+    "MistralOcrError",
+    "MistralOcrHttpStatusError",
+    "MistralOcrInvalidResponseError",
+    "MistralOcrParser",
+    "MistralOcrResponse",
+    "MistralOcrResponseTooLargeError",
+    "MistralOcrTimeoutError",
+    "MistralOcrTransport",
+    "MistralOcrTransportError",
+    "OcrPageMarkdown",
+    "OcrPageRenderError",
+    "OcrPageRenderer",
     "ParsedAuthor",
     "ParsedDocument",
     "ParsedFigure",
     "ParsedMetadata",
     "ParsedReference",
     "ParsedSection",
+    "ParserConfigurationError",
     "ParserInvalidOutputError",
     "ParserName",
     "ParserTimeoutError",
     "ParserTransportError",
     "ParseOutcome",
+    "PdfAssetError",
+    "PdfFigureAssetExtractor",
     "PdfTextLayer",
     "PdfTextLayerError",
     "PdfTextLayerExtractor",
+    "PyMuPdfOcrPageRenderer",
     "PyMuPdfTextLayerExtractor",
+    "RenderedPage",
     "SectionKind",
     "TeiParseError",
     "UrllibGrobidTransport",
+    "UrllibMistralOcrTransport",
+    "build_document_parsing_pipeline",
     "build_document_quality_gate",
+    "build_mistral_ocr_parser",
     "count_text_tokens",
     "document_body_token_count",
     "encode_grobid_multipart",
     "infer_section_kind",
+    "markdown_pages_to_sections",
     "parse_grobid_tei",
+    "parse_mistral_ocr_page_response",
 ]

@@ -28,6 +28,10 @@ class ParserInvalidOutputError(DocumentParserError):
     """The parser returned malformed, incomplete or oversized output."""
 
 
+class ParserConfigurationError(DocumentParserError):
+    """A required parser service is not configured for this parse path."""
+
+
 class DocumentParser(Protocol):
     """Parser-neutral interface consumed by the quality gate."""
 
