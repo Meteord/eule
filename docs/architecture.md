@@ -108,18 +108,20 @@ flowchart LR
 | `User`     | Researcher. First iteration: one seeded local user.              | `id`, `name`, `created_at`                                                                                                                                                                                                                                                       |
 
 - `Note.kind` ∈ `note | claim | annotation | summary`.
+- Every note has exactly one `(:Note)-[:PART_OF]->(:Paper|:Section|:Figure|:Note)` parent edge and a `(:User)-[:WROTE]->(:Note)` edge. Reparenting is explicit; self-parent and hierarchy cycles are rejected. A note can only be deleted while it has no child notes (leaf-only delete policy) so user data is never orphaned.
 - `Section.kind` is derived from the parser (`abstract`, `introduction`, `methods`, `results`, `discussion`, `references`, `other`).
 - `emb_<space>` is a vector property per registered embedding space (see §5). Notes are embedded in text spaces; figures in text and image spaces.
 - The text of a section is the ordered concatenation of its chunks; sections do not duplicate it.
 - `Paper.status` ∈ `stub | queued | fetching | parsing | embedding | ready | failed`.
-- `Paper.manual_fields` lists user-protected metadata fields (`title`, `venue`, `year`, `abstract`); the top-level fields are the effective values. `auto_<field>` holds the last non-empty automatic value for that field. Manual corrections take precedence over automatic values and are reverted by clearing and restoring the shadow value (ADR 0016).
+- `Paper.manual_fields` lists user-protected metadata fields — a subset of `["title", "venue", "year", "abstract"]`; unknown names are rejected. The top-level fields are the effective values used by reads and full-text indexes. `auto_<field>` holds the last non-empty automatic value for that field. Automatic metadata writes update `auto_*` only with non-empty incoming values and refresh effective fields only when not listed in `manual_fields`; manual fields are never overwritten. `PATCH /api/v1/papers/{id}` sets an effective field and adds it to `manual_fields` for a non-null value, while an explicit `null` removes protection and restores `auto_*` or removes the property when no automatic value exists. The `auto_*` shadow values are internal and not returned by `GET` (ADR 0016).
 
 ### Identity and deduplication
 
 - Every node has an opaque UUID `id`, never derived from content.
-- Papers are matched on identifiers in priority order: DOI (normalized lowercase) → arXiv ID → OpenAlex ID → `zotero_key` (reserved) → fuzzy title + year + first author (only used to suggest, never to auto-merge).
+- Papers are matched on identifiers in priority order: DOI → arXiv ID → OpenAlex ID → `zotero_key` (reserved) → fuzzy title + year + first author (only used to suggest, never to auto-merge). DOIs are trimmed, lowercased and stripped of `https://doi.org/`, `http://doi.org/`, `https://dx.doi.org/`, `http://dx.doi.org/` and `doi:` prefixes. arXiv IDs drop URL/`arXiv:` prefixes, `.pdf` and version suffixes; OpenAlex IDs drop URL/`openalex:` prefixes and use their canonical uppercase form.
 - Canonical identifiers live in top-level properties (`doi`, `arxiv_id`, `openalex_id`, `zotero_key`) so Neo4j uniqueness constraints can apply. Anything else goes into the `external_ids` map.
-- An unresolved reference creates a `Paper` stub (`status = 'stub'`) with whatever reference metadata is available. Ingesting the real paper later upgrades the same node in place. If a stub turns out to duplicate an existing paper, a merge routine moves its relationships and deletes the stub.
+- Upsert fills missing canonical identifiers and non-empty metadata, never overwrites a non-empty value with an empty one, and returns whether the paper was created or updated. If provided identifiers resolve to different existing papers, upsert raises an explicit conflict (mapped to 409 at the API) and changes no nodes; conflicting identifiers are never silently merged.
+- An unresolved reference creates a `Paper` stub (`status = 'stub'`) with whatever reference metadata is available. Ingesting the real paper later upgrades the same node in place, preserving its UUID and non-empty fields while advancing its status. If a stub turns out to duplicate an existing paper, a merge routine moves its relationships and deletes the stub.
 - Derived content (sections, chunks, figures, `CITES {source: "parsed"}` edges) can always be regenerated. Notes, categories, ratings, manual `CITES {source: "manual"}` edges and manual metadata corrections are user data and are never removed by re-ingest (ADR 0016).
 - Re-ingest preserves the UUID of matching sections and figures so attached notes stay anchored. Notes on unmatched sections or figures are reparented to the paper with `detached_from_*` snapshot properties before the old node is deleted. Citations have one edge per ordered paper pair, and manual provenance wins over parsed.
 - Stub merge is an explicit transaction that moves user relationships without duplicates or self-loops, keeps non-empty target metadata, and resolves conflicts deterministically (ADR 0016).
@@ -216,16 +218,20 @@ Conventions in ADR 0015. Base path `/api/v1`, JSON, OpenAPI generated by FastAPI
     - `POST /api/v1/papers/{id}/reingest`
     - `GET /api/v1/jobs/{id}` — job status and error.
 - **Papers**
-    - `GET /api/v1/papers` — filter by status, category, year, author; pagination.
-    - `GET /api/v1/papers/{id}` — metadata, abstract, section outline, figures, references/citations, categories, rating, note count.
-    - `PATCH /api/v1/papers/{id}` — manual metadata corrections (title, venue, year, abstract). A non-null value sets a manual correction; `null` reverts that field to its automatic value. Responses include `manual_fields` (ADR 0016).
-    - `DELETE /api/v1/papers/{id}`
+    - `GET /api/v1/papers` — paginated list envelope `{"items": [...], "limit", "offset", "total"}` with `limit`/`offset` (default 20, max 100); filters `status` and `year` (category/author filters come with their repositories); invalid query parameters return the 422 error envelope.
+    - `GET /api/v1/papers/{id}` — metadata, abstract, identifiers, status, effective metadata fields and `manual_fields`; 404 envelope if missing. Section outline, figures, references/citations, categories, rating and note count come with their endpoints.
+    - `PATCH /api/v1/papers/{id}` — manual metadata corrections for `title`, `venue`, `year`, `abstract`. Omitted fields are unchanged; a non-null value sets the effective field and adds the field to `manual_fields`; an explicit `null` removes it from `manual_fields` and restores the automatic value (or removes the property when none exists). Responses include the effective fields and `manual_fields`; validation failures and missing papers use the error envelope (ADR 0016).
+    - `DELETE /api/v1/papers/{id}` — not implemented yet; semantics for notes and derived data are still to be defined.
     - `GET /api/v1/papers/{id}/related`
 - **Content**
     - `GET /api/v1/sections/{id}`, `GET /api/v1/figures/{id}`; `GET /api/v1/figures/{id}/image` streams the crop from the blob store.
 - **Notes**
-    - `POST /api/v1/notes`, `GET/PATCH/DELETE /api/v1/notes/{id}` — payload includes `kind`, `title`, `body` (Markdown), `parent` (`{type: paper|section|figure|note, id}`), `citations` (paper ids) and `links` (typed note links).
-    - `GET /api/v1/notes?parent=...`
+    - `POST /api/v1/notes` — `201` with `{kind, title, body, parent: {type: paper|section|figure|note, id}, citations: [paper_id], links: [{type: SUPPORTS|CONTRADICTS|REFINES|RELATED_TO, note_id}]}`; `citations` and `links` default to `[]`. Creates the single `PART_OF` parent edge, the `WROTE` edge from the acting user (the seeded local user until auth exists), `CITES {source: "manual"}` edges to the cited papers and directed typed links between notes. Self-links are rejected.
+    - `GET /api/v1/notes/{id}` — note fields, parent, direct citation paper ids and outgoing typed links; `404` envelope if missing.
+    - `PATCH /api/v1/notes/{id}` — partial update of `kind`, `title`, `body` and/or an explicit `parent` reparenting; providing `citations` or `links` replaces the note's full direct citation set or outgoing typed link set. Omitted fields are unchanged; explicit `null` is rejected. Self-parent and hierarchy cycles are rejected (cycle `409`); citations and links must point at existing papers/notes (`404`).
+    - `DELETE /api/v1/notes/{id}` — leaf-only delete policy: returns `204` and removes the note together with its `PART_OF`, `WROTE`, `CITES` and typed-link relationships, or `409` (`note_has_children`) while child notes still point at it. Reparent or delete the children first so no user data is orphaned.
+    - `GET /api/v1/notes?parent=<type>:<id>` — lists direct notes whose single `PART_OF` edge points at that parent, where `<type>` is one of `paper`, `section`, `figure` or `note` and `<id>` is the parent UUID (for example `?parent=paper:11111111-1111-1111-1111-111111111111`); paginated with `limit`/`offset` (`items`, `limit`, `offset`, `total`, default 20, max 100). Malformed query shape returns `422`; a missing parent target returns `404`.
+    - Missing notes, parent targets, citation papers and linked notes use the `404` envelope; invalid kinds, link types and payloads use `422`; hierarchy cycles and delete-with-children conflicts use `409`.
 - **Ratings**
     - `PUT /api/v1/papers/{id}/rating`, `PUT /api/v1/notes/{id}/rating` — `{relevance: 1..5}`; attributed to the local user.
 - **Categories**

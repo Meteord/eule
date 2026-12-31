@@ -1,0 +1,605 @@
+"""Paper repository: identifiers, upsert, manual metadata and graph records.
+
+Graph records and repository inputs live here, separate from the Pydantic API
+schemas (ADR 0015). All Cypher is parameterized; the only dynamic identifiers
+come from the fixed property tuples below.
+"""
+
+from __future__ import annotations
+
+import builtins
+import re
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, Literal, Protocol, cast
+
+from neo4j.exceptions import ConstraintError
+
+from app.graph.driver import GraphClient, GraphTransaction
+
+PaperStatus = Literal["stub", "queued", "fetching", "parsing", "embedding", "ready", "failed"]
+EditableField = Literal["title", "venue", "year", "abstract"]
+
+PAPER_STATUSES: tuple[PaperStatus, ...] = (
+    "stub",
+    "queued",
+    "fetching",
+    "parsing",
+    "embedding",
+    "ready",
+    "failed",
+)
+EDITABLE_FIELDS: tuple[EditableField, ...] = ("title", "venue", "year", "abstract")
+IDENTIFIER_FIELDS = ("doi", "arxiv_id", "openalex_id", "zotero_key")
+
+DEFAULT_PAGE_SIZE = 20
+MAX_PAGE_SIZE = 100
+
+_ARXIV_VERSION_SUFFIX = re.compile(r"v\d+$")
+_ARXIV_PREFIXES = (
+    "https://arxiv.org/abs/",
+    "http://arxiv.org/abs/",
+    "https://export.arxiv.org/abs/",
+    "http://export.arxiv.org/abs/",
+    "arxiv:",
+)
+_DOI_PREFIXES = (
+    "https://doi.org/",
+    "http://doi.org/",
+    "https://dx.doi.org/",
+    "http://dx.doi.org/",
+    "doi:",
+)
+_OPENALEX_PREFIXES = ("https://openalex.org/", "http://openalex.org/", "openalex:")
+
+_LOOKUP_QUERIES = {
+    "doi": "MATCH (p:Paper {doi: $value}) RETURN p {.*} AS paper",
+    "arxiv_id": "MATCH (p:Paper {arxiv_id: $value}) RETURN p {.*} AS paper",
+    "openalex_id": "MATCH (p:Paper {openalex_id: $value}) RETURN p {.*} AS paper",
+    "zotero_key": "MATCH (p:Paper {zotero_key: $value}) RETURN p {.*} AS paper",
+}
+_GET_PAPER_QUERY = "MATCH (p:Paper {id: $id}) RETURN p {.*} AS paper"
+
+
+class InvalidManualFieldError(ValueError):
+    """Raised when a field outside the four editable metadata fields is used."""
+
+
+class PaperConflictError(RuntimeError):
+    """Raised when provided identifiers point at different existing papers."""
+
+    def __init__(self, conflicts: Mapping[str, str]) -> None:
+        self.conflicts = dict(conflicts)
+        self.paper_ids = tuple(dict.fromkeys(self.conflicts.values()))
+        details = ", ".join(f"{name} -> {paper_id}" for name, paper_id in self.conflicts.items())
+        super().__init__(f"Identifiers resolve to different papers: {details}")
+
+    @property
+    def details(self) -> dict[str, Any]:
+        return {
+            "identifiers": self.conflicts,
+            "paper_ids": list(self.paper_ids),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class PaperRecord:
+    """Graph record for a Paper node. API schemas are defined separately."""
+
+    id: str
+    title: str | None
+    venue: str | None
+    year: int | None
+    abstract: str | None
+    manual_fields: tuple[EditableField, ...]
+    auto_title: str | None
+    auto_venue: str | None
+    auto_year: int | None
+    auto_abstract: str | None
+    doi: str | None
+    arxiv_id: str | None
+    openalex_id: str | None
+    zotero_key: str | None
+    external_ids: dict[str, Any] = field(default_factory=dict)
+    status: PaperStatus = "stub"
+    source: str | None = None
+    pdf_blob: str | None = None
+    ingest_error: str | None = None
+    created_at: str = ""
+    updated_at: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class PaperUpsertInput:
+    """Automatic metadata for finding, creating or updating a paper."""
+
+    title: str | None = None
+    venue: str | None = None
+    year: int | None = None
+    abstract: str | None = None
+    doi: str | None = None
+    arxiv_id: str | None = None
+    openalex_id: str | None = None
+    zotero_key: str | None = None
+    status: PaperStatus | None = None
+    source: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PaperUpsertResult:
+    paper: PaperRecord
+    created: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PaperPage:
+    items: tuple[PaperRecord, ...]
+    limit: int
+    offset: int
+    total: int
+
+
+class PaperRepositoryProtocol(Protocol):
+    """Repository interface consumed by the API."""
+
+    def get(self, paper_id: str) -> PaperRecord | None: ...
+
+    def list(
+        self,
+        *,
+        limit: int = DEFAULT_PAGE_SIZE,
+        offset: int = 0,
+        status: PaperStatus | None = None,
+        year: int | None = None,
+    ) -> PaperPage: ...
+
+    def upsert(self, data: PaperUpsertInput) -> PaperUpsertResult: ...
+
+    def update_manual_metadata(
+        self, paper_id: str, changes: Mapping[str, Any]
+    ) -> PaperRecord | None: ...
+
+    def suggest_candidates(
+        self,
+        *,
+        title: str | None,
+        year: int | None = None,
+        first_author: str | None = None,
+        limit: int = 10,
+    ) -> builtins.list[PaperRecord]: ...
+
+
+def normalize_doi(value: str | None) -> str | None:
+    """Normalize DOI variants to lowercase without resolver or ``doi:`` prefixes."""
+
+    if value is None:
+        return None
+    normalized = value.strip().lower()
+    for prefix in _DOI_PREFIXES:
+        if normalized.startswith(prefix):
+            normalized = normalized[len(prefix) :].strip()
+            break
+    return normalized or None
+
+
+def normalize_arxiv_id(value: str | None) -> str | None:
+    """Normalize arXiv IDs and URLs to lowercase without prefix or version suffix."""
+
+    if value is None:
+        return None
+    normalized = value.strip().lower()
+    for prefix in _ARXIV_PREFIXES:
+        if normalized.startswith(prefix):
+            normalized = normalized[len(prefix) :].strip()
+            break
+    normalized = normalized.rstrip("/")
+    if normalized.endswith(".pdf"):
+        normalized = normalized[:-4]
+    normalized = _ARXIV_VERSION_SUFFIX.sub("", normalized)
+    return normalized or None
+
+
+def normalize_openalex_id(value: str | None) -> str | None:
+    """Normalize OpenAlex IDs and URLs to their canonical uppercase form."""
+
+    if value is None:
+        return None
+    normalized = value.strip()
+    lowered = normalized.lower()
+    for prefix in _OPENALEX_PREFIXES:
+        if lowered.startswith(prefix):
+            normalized = normalized[len(prefix) :]
+            break
+    normalized = normalized.strip().strip("/")
+    return normalized.upper() or None
+
+
+def normalize_zotero_key(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _clean_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned or None
+
+
+def _clean_year(value: int | None) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("year must be an integer")
+    return value if value > 0 else None
+
+
+def _is_present(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    return True
+
+
+def _parse_manual_fields(raw: Any) -> tuple[EditableField, ...]:
+    if raw is None:
+        return ()
+    if isinstance(raw, (str, bytes)):
+        raise InvalidManualFieldError(f"Unknown manual field: {raw!r}")
+    fields: set[str] = set()
+    for item in raw:
+        name = str(item)
+        if name not in EDITABLE_FIELDS:
+            raise InvalidManualFieldError(f"Unknown manual field: {name!r}")
+        fields.add(name)
+    return tuple(name for name in EDITABLE_FIELDS if name in fields)
+
+
+def _optional_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value)
+    return text if text != "" else None
+
+
+def _optional_int(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    return value if isinstance(value, int) else None
+
+
+def _optional_status(value: Any) -> PaperStatus:
+    if value in PAPER_STATUSES:
+        return cast(PaperStatus, value)
+    return "stub"
+
+
+def _record_from_node(node: Mapping[str, Any]) -> PaperRecord:
+    return PaperRecord(
+        id=str(node["id"]),
+        title=_optional_text(node.get("title")),
+        venue=_optional_text(node.get("venue")),
+        year=_optional_int(node.get("year")),
+        abstract=_optional_text(node.get("abstract")),
+        manual_fields=_parse_manual_fields(node.get("manual_fields")),
+        auto_title=_optional_text(node.get("auto_title")),
+        auto_venue=_optional_text(node.get("auto_venue")),
+        auto_year=_optional_int(node.get("auto_year")),
+        auto_abstract=_optional_text(node.get("auto_abstract")),
+        doi=_optional_text(node.get("doi")),
+        arxiv_id=_optional_text(node.get("arxiv_id")),
+        openalex_id=_optional_text(node.get("openalex_id")),
+        zotero_key=_optional_text(node.get("zotero_key")),
+        external_ids=dict(node.get("external_ids") or {}),
+        status=_optional_status(node.get("status")),
+        source=_optional_text(node.get("source")),
+        pdf_blob=_optional_text(node.get("pdf_blob")),
+        ingest_error=_optional_text(node.get("ingest_error")),
+        created_at=_optional_text(node.get("created_at")) or "",
+        updated_at=_optional_text(node.get("updated_at")) or "",
+    )
+
+
+def _normalize_upsert_input(data: PaperUpsertInput) -> PaperUpsertInput:
+    if data.status is not None and data.status not in PAPER_STATUSES:
+        raise ValueError(f"Unknown paper status: {data.status!r}")
+    return PaperUpsertInput(
+        title=_clean_text(data.title),
+        venue=_clean_text(data.venue),
+        year=_clean_year(data.year),
+        abstract=_clean_text(data.abstract),
+        doi=normalize_doi(data.doi),
+        arxiv_id=normalize_arxiv_id(data.arxiv_id),
+        openalex_id=normalize_openalex_id(data.openalex_id),
+        zotero_key=normalize_zotero_key(data.zotero_key),
+        status=data.status,
+        source=_clean_text(data.source),
+    )
+
+
+def _validate_manual_value(field_name: EditableField, value: Any) -> Any:
+    if field_name == "year":
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError("year must be a positive integer")
+        return value
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be a string")
+    if not value.strip():
+        raise ValueError(f"{field_name} must not be empty")
+    return value
+
+
+class PapersRepository:
+    """Neo4j-backed repository for Paper nodes."""
+
+    def __init__(self, client: GraphClient) -> None:
+        self._client = client
+
+    def get(self, paper_id: str) -> PaperRecord | None:
+        def work(tx: GraphTransaction) -> PaperRecord | None:
+            rows = tx.run(_GET_PAPER_QUERY, {"id": paper_id})
+            if not rows:
+                return None
+            return _record_from_node(rows[0]["paper"])
+
+        return self._client.run_read(work)
+
+    def list(
+        self,
+        *,
+        limit: int = DEFAULT_PAGE_SIZE,
+        offset: int = 0,
+        status: PaperStatus | None = None,
+        year: int | None = None,
+    ) -> PaperPage:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_PAGE_SIZE:
+            raise ValueError(f"limit must be between 1 and {MAX_PAGE_SIZE}")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
+        if status is not None and status not in PAPER_STATUSES:
+            raise ValueError(f"Unknown paper status: {status!r}")
+        if year is not None and (isinstance(year, bool) or not isinstance(year, int)):
+            raise ValueError("year must be an integer")
+
+        filters: list[str] = []
+        parameters: dict[str, Any] = {"limit": limit, "offset": offset}
+        if status is not None:
+            filters.append("p.status = $status")
+            parameters["status"] = status
+        if year is not None:
+            filters.append("p.year = $year")
+            parameters["year"] = year
+        where = f"WHERE {' AND '.join(filters)}" if filters else ""
+        count_query = f"MATCH (p:Paper) {where} RETURN count(p) AS total"
+        page_query = (
+            f"MATCH (p:Paper) {where} RETURN p {{.*}} AS paper "
+            "ORDER BY p.created_at DESC, p.id ASC SKIP $offset LIMIT $limit"
+        )
+
+        def work(tx: GraphTransaction) -> PaperPage:
+            total_rows = tx.run(count_query, parameters)
+            total = int(total_rows[0]["total"]) if total_rows else 0
+            rows = tx.run(page_query, parameters)
+            return PaperPage(
+                items=tuple(_record_from_node(row["paper"]) for row in rows),
+                limit=limit,
+                offset=offset,
+                total=total,
+            )
+
+        return self._client.run_read(work)
+
+    def upsert(self, data: PaperUpsertInput) -> PaperUpsertResult:
+        normalized = _normalize_upsert_input(data)
+        for attempt in range(2):
+            try:
+                return self._client.run_write(
+                    lambda tx: self._upsert_in_transaction(tx, normalized)
+                )
+            except ConstraintError:
+                if attempt == 1:
+                    raise
+        raise AssertionError("unreachable")
+
+    def _upsert_in_transaction(
+        self, tx: GraphTransaction, data: PaperUpsertInput
+    ) -> PaperUpsertResult:
+        matches: dict[str, dict[str, Any]] = {}
+        conflicts: dict[str, str] = {}
+        for identifier in IDENTIFIER_FIELDS:
+            value = getattr(data, identifier)
+            if value is None:
+                continue
+            rows = tx.run(_LOOKUP_QUERIES[identifier], {"value": value})
+            for row in rows:
+                paper = dict(row["paper"])
+                owner_id = str(paper["id"])
+                matches[owner_id] = paper
+                conflicts[f"{identifier}={value}"] = owner_id
+
+        if len(matches) > 1:
+            raise PaperConflictError(conflicts)
+
+        if not matches:
+            return self._create_in_transaction(tx, data)
+        existing = next(iter(matches.values()))
+        return self._update_in_transaction(tx, existing, data)
+
+    def _create_in_transaction(
+        self, tx: GraphTransaction, data: PaperUpsertInput
+    ) -> PaperUpsertResult:
+        now = _now()
+        properties: dict[str, Any] = {
+            "id": str(uuid.uuid4()),
+            "manual_fields": [],
+            "status": data.status or "queued",
+            "created_at": now,
+            "updated_at": now,
+        }
+        for field_name in EDITABLE_FIELDS:
+            value = getattr(data, field_name)
+            if value is not None:
+                properties[field_name] = value
+                properties[f"auto_{field_name}"] = value
+        for identifier in IDENTIFIER_FIELDS:
+            value = getattr(data, identifier)
+            if value is not None:
+                properties[identifier] = value
+        if data.source is not None:
+            properties["source"] = data.source
+
+        rows = tx.run(
+            "CREATE (p:Paper) SET p = $properties RETURN p {.*} AS paper",
+            {"properties": properties},
+        )
+        return PaperUpsertResult(paper=_record_from_node(rows[0]["paper"]), created=True)
+
+    def _update_in_transaction(
+        self, tx: GraphTransaction, existing: Mapping[str, Any], data: PaperUpsertInput
+    ) -> PaperUpsertResult:
+        manual_fields = set(_parse_manual_fields(existing.get("manual_fields")))
+        updates: dict[str, Any] = {}
+
+        # Canonical identifiers are only filled when missing; an existing non-empty
+        # identifier is never silently replaced.
+        for identifier in IDENTIFIER_FIELDS:
+            value = getattr(data, identifier)
+            if value is not None and not _is_present(existing.get(identifier)):
+                updates[identifier] = value
+
+        for field_name in EDITABLE_FIELDS:
+            value = getattr(data, field_name)
+            if value is None:
+                continue
+            updates[f"auto_{field_name}"] = value
+            if field_name not in manual_fields:
+                updates[field_name] = value
+
+        if data.status is not None:
+            existing_status = existing.get("status")
+            if not _is_present(existing_status) or (
+                existing_status == "stub" and data.status != "stub"
+            ):
+                updates["status"] = data.status
+
+        if data.source is not None and not _is_present(existing.get("source")):
+            updates["source"] = data.source
+
+        updates["updated_at"] = _now()
+        rows = tx.run(
+            "MATCH (p:Paper {id: $id}) SET p += $updates RETURN p {.*} AS paper",
+            {"id": existing["id"], "updates": updates},
+        )
+        return PaperUpsertResult(paper=_record_from_node(rows[0]["paper"]), created=False)
+
+    def update_manual_metadata(
+        self, paper_id: str, changes: Mapping[str, Any]
+    ) -> PaperRecord | None:
+        for field_name in changes:
+            if field_name not in EDITABLE_FIELDS:
+                raise InvalidManualFieldError(f"Unknown manual field: {field_name!r}")
+        validated: dict[EditableField, Any] = {}
+        for raw_field, value in changes.items():
+            field_name = cast(EditableField, raw_field)
+            validated[field_name] = (
+                None if value is None else _validate_manual_value(field_name, value)
+            )
+
+        def work(tx: GraphTransaction) -> PaperRecord | None:
+            rows = tx.run(_GET_PAPER_QUERY, {"id": paper_id})
+            if not rows:
+                return None
+            existing = dict(rows[0]["paper"])
+            if not validated:
+                return _record_from_node(existing)
+
+            manual_fields = set(_parse_manual_fields(existing.get("manual_fields")))
+            updates: dict[str, Any] = {}
+            removals: list[str] = []
+            for field_name, value in validated.items():
+                if value is not None:
+                    updates[field_name] = value
+                    manual_fields.add(field_name)
+                    continue
+                manual_fields.discard(field_name)
+                auto_value = existing.get(f"auto_{field_name}")
+                if _is_present(auto_value):
+                    updates[field_name] = auto_value
+                else:
+                    removals.append(field_name)
+
+            updates["manual_fields"] = [name for name in EDITABLE_FIELDS if name in manual_fields]
+            updates["updated_at"] = _now()
+
+            remove_clause = " ".join(f"REMOVE p.{name}" for name in removals)
+            statement = (
+                f"MATCH (p:Paper {{id: $id}}) SET p += $updates {remove_clause} "
+                "RETURN p {.*} AS paper"
+            )
+            updated = tx.run(statement, {"id": paper_id, "updates": updates})
+            return _record_from_node(updated[0]["paper"])
+
+        return self._client.run_write(work)
+
+    def suggest_candidates(
+        self,
+        *,
+        title: str | None,
+        year: int | None = None,
+        first_author: str | None = None,
+        limit: int = 10,
+    ) -> builtins.list[PaperRecord]:
+        """Suggest potentially duplicate papers; never used by upsert/merge."""
+
+        normalized_title = _clean_text(title)
+        if normalized_title is None:
+            return []
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_PAGE_SIZE:
+            raise ValueError(f"limit must be between 1 and {MAX_PAGE_SIZE}")
+        normalized_title = " ".join(normalized_title.lower().split())
+        normalized_author = _clean_text(first_author)
+        query = """
+        MATCH (p:Paper)
+        WHERE p.title IS NOT NULL
+          AND ($year IS NULL OR p.year = $year)
+          AND (
+            toLower(p.title) = $title
+            OR toLower(p.title) CONTAINS $title
+            OR $title CONTAINS toLower(p.title)
+          )
+          AND (
+            $author IS NULL
+            OR EXISTS {
+              MATCH (a:Author)-[r:AUTHORED]->(p)
+              WHERE r.position = 0 AND toLower(a.name) CONTAINS $author
+            }
+          )
+        RETURN p {.*} AS paper
+        ORDER BY CASE WHEN toLower(p.title) = $title THEN 0 ELSE 1 END, p.id
+        LIMIT $limit
+        """
+        parameters = {
+            "title": normalized_title,
+            "year": year,
+            "author": normalized_author.lower() if normalized_author else None,
+            "limit": limit,
+        }
+
+        def work(tx: GraphTransaction) -> builtins.list[PaperRecord]:
+            rows = tx.run(query, parameters)
+            return [_record_from_node(row["paper"]) for row in rows]
+
+        return self._client.run_read(work)
+
+
+# Singular class name for callers that prefer it; both instantiate the same class.
+PaperRepository = PapersRepository

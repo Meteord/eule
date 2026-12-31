@@ -1,9 +1,9 @@
 """Neo4j driver lifecycle and small query helpers."""
 
-from collections.abc import Mapping, Sequence
-from typing import Any, LiteralString, Protocol, cast
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, LiteralString, Protocol, TypeVar, cast
 
-from neo4j import Driver, GraphDatabase, Record
+from neo4j import Driver, GraphDatabase, ManagedTransaction, Record, Transaction
 
 from app.core.config import Settings
 
@@ -11,9 +11,17 @@ CONNECTION_TIMEOUT_SECONDS = 5.0
 CONNECTION_ACQUISITION_TIMEOUT_SECONDS = 10.0
 HEALTH_CHECK_ACQUISITION_TIMEOUT_SECONDS = 2.0
 
+T = TypeVar("T")
+
+
+class GraphTransaction(Protocol):
+    """Statement runner bound to one Neo4j read or write transaction."""
+
+    def run(self, statement: str, parameters: Mapping[str, Any] | None = None) -> list[Any]: ...
+
 
 class GraphClient(Protocol):
-    """Client interface used by the API and schema code.
+    """Client interface used by the API, schema and repository code.
 
     Implemented by Neo4jClient and by the in-memory test fakes.
     """
@@ -30,6 +38,10 @@ class GraphClient(Protocol):
         self, statement: str, parameters: Mapping[str, Any] | None = None
     ) -> None: ...
 
+    def run_read(self, work: Callable[[GraphTransaction], T]) -> T: ...
+
+    def run_write(self, work: Callable[[GraphTransaction], T]) -> T: ...
+
     def execute_schema(self, statement: str) -> None: ...
 
     def close(self) -> None: ...
@@ -43,6 +55,15 @@ def _cypher(statement: str) -> LiteralString:
     """
 
     return cast(LiteralString, statement)
+
+
+class _Neo4jTransaction:
+    def __init__(self, transaction: Transaction | ManagedTransaction) -> None:
+        self._transaction = transaction
+
+    def run(self, statement: str, parameters: Mapping[str, Any] | None = None) -> list[Any]:
+        result = self._transaction.run(_cypher(statement), dict(parameters or {}))
+        return list(result)
 
 
 class Neo4jClient:
@@ -80,6 +101,14 @@ class Neo4jClient:
             session.execute_write(
                 lambda tx: tx.run(_cypher(statement), dict(parameters or {})).consume()
             )
+
+    def run_read(self, work: Callable[[GraphTransaction], T]) -> T:
+        with self._driver.session() as session:
+            return session.execute_read(lambda tx: work(_Neo4jTransaction(tx)))
+
+    def run_write(self, work: Callable[[GraphTransaction], T]) -> T:
+        with self._driver.session() as session:
+            return session.execute_write(lambda tx: work(_Neo4jTransaction(tx)))
 
     def execute_schema(self, statement: str) -> None:
         with self._driver.session() as session:
