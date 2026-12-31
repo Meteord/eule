@@ -10,6 +10,15 @@ This section is for contributors, maintainers and coding agents working on Eule.
 ## Repository layout
 
 ```
+backend/                 uv project: FastAPI app, worker, tests, evals
+  app/api/               routers and request/response schemas
+  app/core/              settings (env), security
+  app/graph/             Neo4j driver, repositories, schema/index setup — all Cypher
+  app/ingest/            source adapters and pipeline stages (to be added)
+  app/search/            embedding spaces, providers, retrieval, fusion (to be added)
+  app/workers/           queue consumer / job definitions (to be added)
+  tests/
+  evals/                 retrieval evaluation queries and runner (to be added)
 docs/                    this documentation site (architecture.md, adr/, guide/, operations/, development/)
 infra/compose.yaml       Podman compose stack: neo4j + grobid
 .env.example             documented environment variables
@@ -20,15 +29,6 @@ AGENTS.md                working instructions for coding agents
 Scaffolded next as the project grows:
 
 ```
-backend/                 uv project: FastAPI app, worker, tests, evals
-  app/api/               routers and request/response schemas
-  app/core/              settings (env), security
-  app/graph/             Neo4j driver, repositories, schema/index setup — all Cypher
-  app/ingest/            source adapters and pipeline stages
-  app/search/            embedding spaces, providers, retrieval, fusion
-  app/workers/           queue consumer / job definitions
-  tests/
-  evals/                 retrieval evaluation queries and runner
 frontend/                Vue 3 + Vite + TypeScript SPA (Vuetify 3)
   src/pages/ src/features/ src/api/ src/router/
 ```

@@ -1,0 +1,95 @@
+import os
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.config import DEFAULT_ENV_FILE, REPO_ROOT, Settings
+
+
+@pytest.fixture(autouse=True)
+def _clear_eule_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in list(os.environ):
+        if key.upper().startswith("EULE_"):
+            monkeypatch.delenv(key, raising=False)
+
+
+def test_default_env_file_points_at_repository_root() -> None:
+    assert Path(__file__).resolve().parents[2] == REPO_ROOT
+    assert DEFAULT_ENV_FILE == REPO_ROOT / ".env"
+    assert Settings.model_config["env_file"] == DEFAULT_ENV_FILE
+
+
+def test_loads_values_from_dotenv(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "EULE_NEO4J_PASSWORD=from-file\nEULE_NEO4J_USER=file-user\n",  # pragma: allowlist secret
+        encoding="utf-8",
+    )
+
+    settings = Settings(_env_file=env_file)
+
+    assert settings.neo4j_password.get_secret_value() == "from-file"
+    assert settings.neo4j_user == "file-user"
+    assert settings.neo4j_uri == "bolt://localhost:7687"
+
+
+def test_environment_overrides_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "EULE_NEO4J_PASSWORD=from-file\n",  # pragma: allowlist secret
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "from-env")
+
+    settings = Settings(_env_file=env_file)
+
+    assert settings.neo4j_password.get_secret_value() == "from-env"
+
+
+def test_missing_password_fails_with_clear_error() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None)
+
+    assert "neo4j_password" in str(exc_info.value)
+
+
+@pytest.mark.parametrize("password", ["", "   "])
+def test_blank_password_is_rejected(password: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", password)
+
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None)
+
+    assert "must not be empty" in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "uri",
+    ["bolt://localhost:7687", "bolt+s://neo4j.example:7687", "neo4j://localhost:7687"],
+)
+def test_accepts_neo4j_uris(uri: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_NEO4J_URI", uri)
+
+    assert Settings(_env_file=None).neo4j_uri == uri
+
+
+@pytest.mark.parametrize("uri", ["http://localhost:7687", "localhost:7687", "bolt://"])
+def test_rejects_invalid_neo4j_uri(uri: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_NEO4J_URI", uri)
+
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None)
+
+    assert "must be a Neo4j URI" in str(exc_info.value)
+
+
+def test_password_is_not_in_settings_repr(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "super-secret-value")
+
+    settings = Settings(_env_file=None)
+
+    assert "super-secret-value" not in repr(settings)
+    assert "super-secret-value" not in str(settings)

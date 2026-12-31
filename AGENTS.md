@@ -6,9 +6,18 @@ Eule is a research knowledge base for one or two researchers. Papers and metadat
 
 ## Repository layout
 
-Current (foundation):
+Current:
 
 ```
+backend/                 uv project: FastAPI app, worker, tests, evals
+  app/api/               routers and request/response schemas
+  app/core/              settings (env), security
+  app/graph/             Neo4j driver, repositories, schema/index setup — all Cypher
+  app/ingest/            source adapters and pipeline stages (to be added)
+  app/search/            embedding spaces, providers, retrieval, fusion (to be added)
+  app/workers/           queue consumer / job definitions (to be added)
+  tests/
+  evals/                 retrieval evaluation queries and runner (to be added)
 docs/                    VitePress documentation site (pnpm project, English only)
   architecture.md        living architecture document (served at /architecture)
   adr/                   ADRs (index: docs/adr/index.md, served at /adr/)
@@ -27,18 +36,9 @@ renovate.json            dependency updates (Renovate)
 AGENTS.md, README.md, LICENSE
 ```
 
-Scaffolded next (commands below assume these directories exist):
+Scaffolded next:
 
 ```
-backend/                 uv project: FastAPI app, worker, tests, evals
-  app/api/               routers and request/response schemas
-  app/core/              settings (env), security
-  app/graph/             Neo4j driver, repositories, schema/index setup — all Cypher
-  app/ingest/            source adapters and pipeline stages
-  app/search/            embedding spaces, providers, retrieval, fusion
-  app/workers/           queue consumer / job definitions
-  tests/
-  evals/                 retrieval evaluation queries and runner
 frontend/                Vue 3 + Vite + TypeScript SPA (Vuetify 3)
   src/pages/ src/features/ src/api/ src/router/
 ```
@@ -66,7 +66,7 @@ podman compose --env-file .env -f infra/compose.yaml down
 
 (If `podman compose` is not available, `podman-compose` works; if the compose provider ignores `--env-file`, export the variables from `.env` first.)
 
-**Backend** (once `backend/` exists):
+**Backend**:
 
 ```bash
 cd backend
