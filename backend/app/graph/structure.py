@@ -114,11 +114,17 @@ class AuthorInput:
 
 @dataclass(frozen=True, slots=True)
 class ChunkInput:
-    """A retrieval-sized passage inside one section."""
+    """A retrieval-sized passage inside one section.
+
+    ``char_start`` and ``char_end`` are zero-based, end-exclusive character
+    offsets into the section's normalized text; ``text`` is that exact slice.
+    """
 
     text: str
     order: int
     token_count: int
+    char_start: int
+    char_end: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -348,10 +354,33 @@ def _normalize_chunk(chunk: ChunkInput, section_index: int, chunk_index: int) ->
         raise StructureValidationError(
             f"{prefix}.text must not be blank", {"field": f"{prefix}.text"}
         )
+    char_start = _normalize_non_negative_int(chunk.char_start, f"{prefix}.char_start")
+    char_end = _normalize_non_negative_int(chunk.char_end, f"{prefix}.char_end")
+    if char_end <= char_start:
+        raise StructureValidationError(
+            f"{prefix}.char_end must be greater than char_start",
+            {
+                "field": f"{prefix}.char_end",
+                "char_start": char_start,
+                "char_end": char_end,
+            },
+        )
+    if char_end - char_start != len(chunk.text):
+        raise StructureValidationError(
+            f"{prefix}.character span must match text length",
+            {
+                "field": f"{prefix}.text",
+                "text_length": len(chunk.text),
+                "char_start": char_start,
+                "char_end": char_end,
+            },
+        )
     return ChunkInput(
         text=chunk.text,
         order=_normalize_order(chunk.order, f"{prefix}.order"),
         token_count=_normalize_non_negative_int(chunk.token_count, f"{prefix}.token_count"),
+        char_start=char_start,
+        char_end=char_end,
     )
 
 
@@ -984,6 +1013,8 @@ class PaperStructureRepository:
                         "text": chunk.text,
                         "order": chunk.order,
                         "token_count": chunk.token_count,
+                        "char_start": chunk.char_start,
+                        "char_end": chunk.char_end,
                     }
                     for chunk in section.chunks
                 ]
@@ -992,7 +1023,8 @@ class PaperStructureRepository:
                     "UNWIND $chunks AS chunk "
                     "CREATE (s)-[:HAS_CHUNK {order: chunk.order}]->"
                     "(c:Chunk {id: chunk.id, text: chunk.text, order: chunk.order, "
-                    "token_count: chunk.token_count})",
+                    "token_count: chunk.token_count, char_start: chunk.char_start, "
+                    "char_end: chunk.char_end})",
                     {"section_id": section_id, "chunks": chunk_payload},
                 )
 

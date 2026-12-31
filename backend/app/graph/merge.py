@@ -152,7 +152,17 @@ _NODE_ALLOWED_PROPERTIES: dict[str, frozenset[str]] = {
         }
     ),
     "Section": frozenset({"id", "title", "kind", "order", "embedding_meta"}),
-    "Chunk": frozenset({"id", "text", "order", "token_count", "embedding_meta"}),
+    "Chunk": frozenset(
+        {
+            "id",
+            "text",
+            "order",
+            "token_count",
+            "char_start",
+            "char_end",
+            "embedding_meta",
+        }
+    ),
     "Figure": frozenset(
         {
             "id",

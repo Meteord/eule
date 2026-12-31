@@ -34,6 +34,8 @@ DEFAULT_MISTRAL_OCR_MAX_RETRY_DELAY_SECONDS = 30.0
 DEFAULT_MISTRAL_OCR_MAX_PAGES = 100
 DEFAULT_OCR_RENDER_DPI = 150
 DEFAULT_FIGURE_CROP_DPI = 150
+DEFAULT_CHUNK_TARGET_TOKENS = 500
+DEFAULT_CHUNK_OVERLAP_TOKENS = 75
 
 _NEO4J_URI_SCHEMES = frozenset({"bolt", "bolt+s", "bolt+ssc", "neo4j", "neo4j+s", "neo4j+ssc"})
 _S3_ENDPOINT_SCHEMES = frozenset({"http", "https"})
@@ -185,6 +187,8 @@ class Settings(BaseSettings):
     mistral_ocr_max_pages: int = Field(default=DEFAULT_MISTRAL_OCR_MAX_PAGES, ge=1)
     ocr_render_dpi: int = Field(default=DEFAULT_OCR_RENDER_DPI, ge=1)
     figure_crop_dpi: int = Field(default=DEFAULT_FIGURE_CROP_DPI, ge=1)
+    chunk_target_tokens: int = Field(default=DEFAULT_CHUNK_TARGET_TOKENS, ge=1)
+    chunk_overlap_tokens: int = Field(default=DEFAULT_CHUNK_OVERLAP_TOKENS, ge=0)
 
     @field_validator("blob_backend", mode="before")
     @classmethod
@@ -279,6 +283,12 @@ class Settings(BaseSettings):
     @classmethod
     def _validate_blob_s3_credential(cls, value: object) -> SecretStr | None:
         return _validate_optional_secret(value)
+
+    @model_validator(mode="after")
+    def _validate_chunk_settings(self) -> "Settings":
+        if self.chunk_overlap_tokens >= self.chunk_target_tokens:
+            raise ValueError("chunk_overlap_tokens must be less than chunk_target_tokens")
+        return self
 
     @model_validator(mode="after")
     def _validate_blob_backend_settings(self) -> "Settings":
