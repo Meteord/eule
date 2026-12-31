@@ -4,11 +4,17 @@ from fastapi.testclient import TestClient
 
 from app.api.errors import ApiError
 from app.main import create_app
+from tests.fakes import FakeNeo4jClient
 
 
 @pytest.fixture
-def app() -> FastAPI:
-    return create_app()
+def fake_neo4j() -> FakeNeo4jClient:
+    return FakeNeo4jClient()
+
+
+@pytest.fixture
+def app(fake_neo4j: FakeNeo4jClient) -> FastAPI:
+    return create_app(neo4j_client=fake_neo4j)
 
 
 @pytest.fixture
@@ -21,7 +27,7 @@ def test_health_returns_ok(client: TestClient) -> None:
     response = client.get("/api/v1/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {"status": "ok", "neo4j": "ok"}
 
 
 def test_openapi_schema_and_docs_are_served(client: TestClient) -> None:
