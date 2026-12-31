@@ -1,0 +1,46 @@
+# Local dependency stack for Eule development.
+# Runtime: Podman (podman compose / podman-compose). Never Docker.
+#
+#   cp .env.example .env        # from the repository root, set EULE_NEO4J_PASSWORD
+#   podman compose --env-file .env -f infra/compose.yaml up -d
+#
+# All ports are bound to localhost only. The API is unauthenticated (ADR 0006).
+
+services:
+  neo4j:
+    image: docker.io/library/neo4j:5-community
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
+    environment:
+      NEO4J_AUTH: "${EULE_NEO4J_USER:-neo4j}/${EULE_NEO4J_PASSWORD:?set EULE_NEO4J_PASSWORD in .env}"
+      # Used only by the healthcheck below (no NEO4J_ prefix on purpose).
+      EULE_NEO4J_USER: "${EULE_NEO4J_USER:-neo4j}"
+      EULE_NEO4J_PASSWORD: "${EULE_NEO4J_PASSWORD:?set EULE_NEO4J_PASSWORD in .env}"
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u \"$$EULE_NEO4J_USER\" -p \"$$EULE_NEO4J_PASSWORD\" 'RETURN 1' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
+
+  grobid:
+    image: docker.io/grobid/grobid:0.8.2-crfsuite
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8070:8070"
+    environment:
+      JAVA_OPTS: "-Xmx2g"
+    # GROBID loads its models on first start; allow a long warm-up.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8070/api/isalive || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+
+volumes:
+  neo4j_data:
