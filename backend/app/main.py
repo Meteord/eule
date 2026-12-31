@@ -7,8 +7,10 @@ from fastapi import FastAPI
 
 from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
+from app.api.papers import router as papers_router
 from app.core.config import Settings, get_settings
 from app.graph.driver import GraphClient, Neo4jClient
+from app.graph.papers import PaperRepositoryProtocol, PapersRepository
 from app.graph.schema import apply_schema
 
 API_V1_PREFIX = "/api/v1"
@@ -32,6 +34,7 @@ def create_app(
     settings: Settings | None = None,
     neo4j_client: GraphClient | None = None,
     schema_bootstrap: Callable[[GraphClient], None] = apply_schema,
+    papers_repository: PaperRepositoryProtocol | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -57,6 +60,7 @@ def create_app(
             raise RuntimeError(_schema_error_message(uri, exc)) from exc
 
         app.state.neo4j = client
+        app.state.papers_repository = papers_repository or PapersRepository(client)
         try:
             yield
         finally:
@@ -72,6 +76,7 @@ def create_app(
     )
     register_error_handlers(app)
     app.include_router(health_router, prefix=API_V1_PREFIX)
+    app.include_router(papers_router, prefix=API_V1_PREFIX)
     return app
 
 

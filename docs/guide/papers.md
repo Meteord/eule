@@ -39,6 +39,10 @@ Reference lists parsed by GROBID become `CITES` edges to papers (or stubs). On t
 
 Given a paper, `GET /api/v1/papers/{id}/related` suggests related papers and notes from shared citations, shared categories and paper-vector similarity. Related items are a separate endpoint so they never distort search ranking.
 
-## Editing metadata
+## Reading and editing metadata
 
-`PATCH /api/v1/papers/{id}` lets you correct title, venue, year and abstract by hand. A manually edited field is recorded in `manual_fields` and is not overwritten by ingestion or re-ingestion. Send `null` for a field to undo the correction and restore the automatic value. Manual citations are marked separately from parsed ones and are preserved when references are re-parsed. Derived content (sections, chunks, figures, parsed citation edges) is replaced; see [ADR 0004](../adr/0004-graph-data-model.md) and [ADR 0016](../adr/0016-reingest-preservation-and-stub-merge.md).
+`GET /api/v1/papers` returns a paginated list envelope (`items`, `limit`, `offset`, `total`, default limit 20, max 100) and supports `status` and `year` filters. `GET /api/v1/papers/{id}` returns the paper's effective metadata fields, identifiers, status and `manual_fields`. The internal `auto_*` shadow values are not returned.
+
+`PATCH /api/v1/papers/{id}` lets you correct `title`, `venue`, `year` and `abstract` by hand. Omitted fields stay unchanged; a non-null value becomes the effective value and is added to `manual_fields`; an explicit `null` removes the field from `manual_fields` and immediately restores the last automatic value (or removes the property when no automatic value exists). Values must be non-empty (send `null` to revert). Only those four fields are editable, and `manual_fields` accepts no other names.
+
+Manual fields are not overwritten by ingestion or re-ingestion. Manual citations are marked separately from parsed ones and are preserved when references are re-parsed. Derived content (sections, chunks, figures, parsed citation edges) is replaced; see [ADR 0004](../adr/0004-graph-data-model.md) and [ADR 0016](../adr/0016-reingest-preservation-and-stub-merge.md).

@@ -1,13 +1,46 @@
 """Test doubles for graph access."""
 
-from collections.abc import Callable, Mapping
-from typing import Any
+import builtins
+import uuid
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any, TypeVar
 
+from app.graph.papers import (
+    DEFAULT_PAGE_SIZE,
+    EDITABLE_FIELDS,
+    MAX_PAGE_SIZE,
+    EditableField,
+    InvalidManualFieldError,
+    PaperConflictError,
+    PaperPage,
+    PaperRecord,
+    PaperStatus,
+    PaperUpsertInput,
+    PaperUpsertResult,
+)
 from app.graph.schema import SHOW_CONSTRAINTS_QUERY, SHOW_INDEXES_QUERY
+
+T = TypeVar("T")
 
 
 def noop_schema_bootstrap(_client: object) -> None:
     pass
+
+
+class _FakeTransaction:
+    def __init__(self, client: "FakeNeo4jClient", *, write: bool) -> None:
+        self._client = client
+        self._write = write
+
+    def run(self, statement: str, parameters: Mapping[str, Any] | None = None) -> list[Any]:
+        record = (statement, dict(parameters or {}))
+        if self._write:
+            self._client.writes.append(record)
+        else:
+            self._client.queries.append(record)
+        return []
 
 
 class FakeNeo4jClient:
@@ -43,6 +76,12 @@ class FakeNeo4jClient:
     def execute_write(self, statement: str, parameters: Mapping[str, Any] | None = None) -> None:
         self.writes.append((statement, dict(parameters or {})))
 
+    def run_read(self, work: Callable[[_FakeTransaction], T]) -> T:
+        return work(_FakeTransaction(self, write=False))
+
+    def run_write(self, work: Callable[[_FakeTransaction], T]) -> T:
+        return work(_FakeTransaction(self, write=True))
+
     def execute_schema(self, statement: str) -> None:
         self.schema_statements.append(statement)
 
@@ -76,3 +115,176 @@ class FakeSchemaClient(FakeNeo4jClient):
         super().execute_schema(statement)
         if self.on_execute_schema is not None:
             self.on_execute_schema(self, statement)
+
+
+def make_paper_record(
+    *,
+    paper_id: str | None = None,
+    title: str | None = None,
+    venue: str | None = None,
+    year: int | None = None,
+    abstract: str | None = None,
+    manual_fields: Iterable[EditableField] = (),
+    auto_title: str | None = None,
+    auto_venue: str | None = None,
+    auto_year: int | None = None,
+    auto_abstract: str | None = None,
+    doi: str | None = None,
+    arxiv_id: str | None = None,
+    openalex_id: str | None = None,
+    zotero_key: str | None = None,
+    status: PaperStatus = "queued",
+    source: str | None = None,
+    created_at: str | None = None,
+    updated_at: str | None = None,
+) -> PaperRecord:
+    now = datetime.now(UTC).isoformat()
+    manual = tuple(name for name in EDITABLE_FIELDS if name in set(manual_fields))
+    return PaperRecord(
+        id=paper_id or str(uuid.uuid4()),
+        title=title,
+        venue=venue,
+        year=year,
+        abstract=abstract,
+        manual_fields=manual,
+        auto_title=auto_title,
+        auto_venue=auto_venue,
+        auto_year=auto_year,
+        auto_abstract=auto_abstract,
+        doi=doi,
+        arxiv_id=arxiv_id,
+        openalex_id=openalex_id,
+        zotero_key=zotero_key,
+        status=status,
+        source=source,
+        created_at=created_at or now,
+        updated_at=updated_at or now,
+    )
+
+
+class FakePapersRepository:
+    """In-memory paper repository for API routing and envelope tests."""
+
+    def __init__(self, papers: Iterable[PaperRecord] = ()) -> None:
+        self.papers: dict[str, PaperRecord] = {paper.id: paper for paper in papers}
+        self.list_calls: list[dict[str, Any]] = []
+        self.update_calls: list[tuple[str, dict[str, Any]]] = []
+        self.raise_on_get: Exception | None = None
+
+    def get(self, paper_id: str) -> PaperRecord | None:
+        if self.raise_on_get is not None:
+            raise self.raise_on_get
+        return self.papers.get(paper_id)
+
+    def list(
+        self,
+        *,
+        limit: int = DEFAULT_PAGE_SIZE,
+        offset: int = 0,
+        status: PaperStatus | None = None,
+        year: int | None = None,
+    ) -> PaperPage:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_PAGE_SIZE:
+            raise ValueError(f"limit must be between 1 and {MAX_PAGE_SIZE}")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be non-negative")
+        self.list_calls.append({"limit": limit, "offset": offset, "status": status, "year": year})
+        matching = [
+            paper
+            for paper in self.papers.values()
+            if (status is None or paper.status == status) and (year is None or paper.year == year)
+        ]
+        matching.sort(key=lambda paper: (paper.created_at, paper.id), reverse=True)
+        return PaperPage(
+            items=tuple(matching[offset : offset + limit]),
+            limit=limit,
+            offset=offset,
+            total=len(matching),
+        )
+
+    def upsert(self, data: PaperUpsertInput) -> PaperUpsertResult:
+        paper_id = str(uuid.uuid4())
+        now = datetime.now(UTC).isoformat()
+        record = make_paper_record(
+            paper_id=paper_id,
+            title=data.title,
+            venue=data.venue,
+            year=data.year,
+            abstract=data.abstract,
+            auto_title=data.title,
+            auto_venue=data.venue,
+            auto_year=data.year,
+            auto_abstract=data.abstract,
+            doi=data.doi,
+            arxiv_id=data.arxiv_id,
+            openalex_id=data.openalex_id,
+            zotero_key=data.zotero_key,
+            status=data.status or "queued",
+            source=data.source,
+            created_at=now,
+            updated_at=now,
+        )
+        self.papers[paper_id] = record
+        return PaperUpsertResult(paper=record, created=True)
+
+    def update_manual_metadata(
+        self, paper_id: str, changes: Mapping[str, Any]
+    ) -> PaperRecord | None:
+        for field_name in changes:
+            if field_name not in EDITABLE_FIELDS:
+                raise InvalidManualFieldError(f"Unknown manual field: {field_name!r}")
+        normalized = dict(changes)
+        self.update_calls.append((paper_id, normalized))
+        paper = self.papers.get(paper_id)
+        if paper is None:
+            return None
+        if not normalized:
+            return paper
+        manual: set[str] = set(paper.manual_fields)
+        updates: dict[str, Any] = {}
+        removals: list[str] = []
+        for field_name, value in normalized.items():
+            if value is None:
+                manual.discard(field_name)
+                auto_name = f"auto_{field_name}"
+                auto_value = getattr(paper, auto_name)
+                if auto_value is not None and auto_value != "":
+                    updates[field_name] = auto_value
+                else:
+                    removals.append(field_name)
+            else:
+                if field_name != "year" and (not isinstance(value, str) or not value.strip()):
+                    raise ValueError(f"invalid value for {field_name}")
+                updates[field_name] = value
+                manual.add(field_name)
+        updates["manual_fields"] = tuple(name for name in EDITABLE_FIELDS if name in manual)
+        updates["updated_at"] = datetime.now(UTC).isoformat()
+        if removals:
+            for name in removals:
+                updates[name] = None
+        updated = replace(paper, **updates)
+        self.papers[paper_id] = updated
+        return updated
+
+    def suggest_candidates(
+        self,
+        *,
+        title: str | None,
+        year: int | None = None,
+        first_author: str | None = None,
+        limit: int = 10,
+    ) -> builtins.list[PaperRecord]:
+        return []
+
+    def fail_with(self, error: Exception) -> None:
+        self.raise_on_get = error
+
+
+__all__ = [
+    "FakeNeo4jClient",
+    "FakePapersRepository",
+    "FakeSchemaClient",
+    "PaperConflictError",
+    "make_paper_record",
+    "noop_schema_bootstrap",
+]

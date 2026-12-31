@@ -11,6 +11,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.graph.papers import PaperConflictError
+
 logger = logging.getLogger(__name__)
 
 
@@ -103,6 +105,10 @@ def register_error_handlers(app: FastAPI) -> None:
             "Request validation failed",
             {"errors": jsonable_encoder(exc.errors())},
         )
+
+    @app.exception_handler(PaperConflictError)
+    async def _handle_paper_conflict(_: Request, exc: PaperConflictError) -> JSONResponse:
+        return error_response(409, "paper_conflict", str(exc), exc.details)
 
     @app.exception_handler(Exception)
     async def _handle_unexpected_error(_: Request, exc: Exception) -> JSONResponse:
