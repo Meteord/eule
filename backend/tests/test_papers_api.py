@@ -51,7 +51,9 @@ def test_list_papers_default_envelope_and_effective_fields() -> None:
     assert body["offset"] == 0
     assert body["total"] == 2
     assert {item["id"] for item in body["items"]} == {"p1", "p2"}
-    assert repository.list_calls == [{"limit": 20, "offset": 0, "status": None, "year": None}]
+    assert repository.list_calls == [
+        {"limit": 20, "offset": 0, "status": None, "year": None, "category": None}
+    ]
     for item in body["items"]:
         assert not any(key.startswith("auto_") for key in item)
         assert "manual_fields" in item
@@ -84,6 +86,7 @@ def test_list_papers_filters_and_pagination() -> None:
         "offset": 1,
         "status": "ready",
         "year": 2024,
+        "category": None,
     }
 
 

@@ -41,7 +41,7 @@ Given a paper, `GET /api/v1/papers/{id}/related` suggests related papers and not
 
 ## Reading and editing metadata
 
-`GET /api/v1/papers` returns a paginated list envelope (`items`, `limit`, `offset`, `total`, default limit 20, max 100) and supports `status` and `year` filters. `GET /api/v1/papers/{id}` returns the paper's effective metadata fields, identifiers, status and `manual_fields`. The internal `auto_*` shadow values are not returned.
+`GET /api/v1/papers` returns a paginated list envelope (`items`, `limit`, `offset`, `total`, default limit 20, max 100) and supports `status`, `year` and `category` filters. The `category` filter takes a category UUID and includes all descendant categories in the taxonomy tree. `GET /api/v1/papers/{id}` returns the paper's effective metadata fields, identifiers, status, `manual_fields`, `category_ids` and your `rating` (or `null`). List items include `category_ids` and `rating` as well. The internal `auto_*` shadow values are not returned.
 
 `PATCH /api/v1/papers/{id}` lets you correct `title`, `venue`, `year` and `abstract` by hand. Omitted fields stay unchanged; a non-null value becomes the effective value and is added to `manual_fields`; an explicit `null` removes the field from `manual_fields` and immediately restores the last automatic value (or removes the property when no automatic value exists). Values must be non-empty (send `null` to revert). Only those four fields are editable, and `manual_fields` accepts no other names.
 

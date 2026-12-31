@@ -7,6 +7,17 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, TypeVar
 
+from app.graph.categories import (
+    CategoryCreateInput,
+    CategoryHasChildrenError,
+    CategoryHierarchyCycleError,
+    CategoryRecord,
+    CategoryTargetNotFoundError,
+    CategoryTreeNode,
+    CategoryUpdateInput,
+    CategoryValidationError,
+    MemberTargetType,
+)
 from app.graph.notes import DEFAULT_PAGE_SIZE as DEFAULT_NOTE_PAGE_SIZE
 from app.graph.notes import MAX_PAGE_SIZE as MAX_NOTE_PAGE_SIZE
 from app.graph.notes import (
@@ -31,6 +42,12 @@ from app.graph.papers import (
     PaperStatus,
     PaperUpsertInput,
     PaperUpsertResult,
+)
+from app.graph.ratings import (
+    RatingRecord,
+    RatingTarget,
+    RatingTargetNotFoundError,
+    RatingValidationError,
 )
 from app.graph.schema import SHOW_CONSTRAINTS_QUERY, SHOW_INDEXES_QUERY
 
@@ -177,16 +194,28 @@ def make_paper_record(
 class FakePapersRepository:
     """In-memory paper repository for API routing and envelope tests."""
 
-    def __init__(self, papers: Iterable[PaperRecord] = ()) -> None:
+    def __init__(
+        self,
+        papers: Iterable[PaperRecord] = (),
+        *,
+        category_descendants: Mapping[str, Iterable[str]] | None = None,
+    ) -> None:
         self.papers: dict[str, PaperRecord] = {paper.id: paper for paper in papers}
         self.list_calls: list[dict[str, Any]] = []
         self.update_calls: list[tuple[str, dict[str, Any]]] = []
         self.raise_on_get: Exception | None = None
+        self.category_ids_by_paper: dict[str, set[str]] = {}
+        self.category_descendants: dict[str, set[str]] = {
+            category_id: set(ids) for category_id, ids in (category_descendants or {}).items()
+        }
 
     def get(self, paper_id: str) -> PaperRecord | None:
         if self.raise_on_get is not None:
             raise self.raise_on_get
         return self.papers.get(paper_id)
+
+    def set_paper_categories(self, paper_id: str, category_ids: Iterable[str]) -> None:
+        self.category_ids_by_paper[paper_id] = set(category_ids)
 
     def list(
         self,
@@ -195,16 +224,33 @@ class FakePapersRepository:
         offset: int = 0,
         status: PaperStatus | None = None,
         year: int | None = None,
+        category: str | None = None,
     ) -> PaperPage:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_PAGE_SIZE:
             raise ValueError(f"limit must be between 1 and {MAX_PAGE_SIZE}")
         if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
             raise ValueError("offset must be non-negative")
-        self.list_calls.append({"limit": limit, "offset": offset, "status": status, "year": year})
+        self.list_calls.append(
+            {
+                "limit": limit,
+                "offset": offset,
+                "status": status,
+                "year": year,
+                "category": category,
+            }
+        )
+        allowed_categories: set[str] | None = None
+        if category is not None:
+            allowed_categories = self.category_descendants.get(category, {category})
         matching = [
             paper
             for paper in self.papers.values()
-            if (status is None or paper.status == status) and (year is None or paper.year == year)
+            if (status is None or paper.status == status)
+            and (year is None or paper.year == year)
+            and (
+                allowed_categories is None
+                or bool(self.category_ids_by_paper.get(paper.id, set()) & allowed_categories)
+            )
         ]
         matching.sort(key=lambda paper: (paper.created_at, paper.id), reverse=True)
         return PaperPage(
@@ -290,6 +336,287 @@ class FakePapersRepository:
 
     def fail_with(self, error: Exception) -> None:
         self.raise_on_get = error
+
+
+def make_category_record(
+    *,
+    category_id: str | None = None,
+    name: str = "Category",
+    description: str | None = None,
+    parent_id: str | None = None,
+) -> CategoryRecord:
+    return CategoryRecord(
+        id=category_id or str(uuid.uuid4()),
+        name=name,
+        description=description,
+        parent_id=parent_id,
+    )
+
+
+class FakeCategoriesRepository:
+    """In-memory category repository for API routing and envelope tests."""
+
+    def __init__(
+        self,
+        categories: Iterable[CategoryRecord] = (),
+        *,
+        paper_ids: Iterable[str] | None = None,
+        note_ids: Iterable[str] | None = None,
+        memberships: Mapping[tuple[MemberTargetType, str], Iterable[str]] | None = None,
+    ) -> None:
+        self.categories: dict[str, CategoryRecord] = {
+            category.id: category for category in categories
+        }
+        self.paper_ids = set(paper_ids) if paper_ids is not None else None
+        self.note_ids = set(note_ids) if note_ids is not None else None
+        self.memberships: dict[tuple[str, str], set[str]] = {}
+        for (target_type, target_id), category_ids in (memberships or {}).items():
+            self.memberships[(target_type, target_id)] = set(category_ids)
+        self.create_calls: list[CategoryCreateInput] = []
+        self.update_calls: list[tuple[str, CategoryUpdateInput]] = []
+        self.delete_calls: list[str] = []
+        self.membership_calls: list[tuple[str, str, str, str]] = []
+        self.raise_on_create: Exception | None = None
+        self.raise_on_update: Exception | None = None
+        self.raise_on_delete: Exception | None = None
+        self.raise_on_membership: Exception | None = None
+
+    def _check_target_exists(self, target_type: MemberTargetType, target_id: str) -> None:
+        known = self.paper_ids if target_type == "paper" else self.note_ids
+        if known is not None and target_id not in known:
+            raise CategoryTargetNotFoundError(target_type, target_id)
+
+    def _check_category_exists(self, category_id: str) -> None:
+        if category_id not in self.categories:
+            raise CategoryTargetNotFoundError("category", category_id)
+
+    def _would_cycle(self, category_id: str, parent_id: str) -> bool:
+        current: str | None = parent_id
+        seen: set[str] = set()
+        while current is not None and current not in seen:
+            if current == category_id:
+                return True
+            seen.add(current)
+            parent = self.categories.get(current)
+            current = parent.parent_id if parent is not None else None
+        return False
+
+    def get(self, category_id: str) -> CategoryRecord | None:
+        return self.categories.get(category_id)
+
+    def list_all(self) -> tuple[CategoryRecord, ...]:
+        return tuple(
+            sorted(self.categories.values(), key=lambda item: (item.name.lower(), item.id))
+        )
+
+    def list_tree(self) -> tuple[CategoryTreeNode, ...]:
+        by_parent: dict[str | None, list[CategoryRecord]] = {}
+        known_ids = set(self.categories)
+        for record in self.categories.values():
+            parent_id = record.parent_id if record.parent_id in known_ids else None
+            by_parent.setdefault(parent_id, []).append(record)
+
+        def build(record: CategoryRecord, seen: set[str]) -> CategoryTreeNode:
+            next_seen = {*seen, record.id}
+            children = []
+            for child in sorted(
+                by_parent.get(record.id, []),
+                key=lambda item: (item.name.lower(), item.id),
+            ):
+                if child.id in next_seen:
+                    continue
+                children.append(build(child, next_seen))
+            return CategoryTreeNode(category=record, children=tuple(children))
+
+        roots = sorted(by_parent.get(None, []), key=lambda item: (item.name.lower(), item.id))
+        return tuple(build(root, set()) for root in roots)
+
+    def descendant_ids(self, category_id: str, *, include_self: bool = True) -> tuple[str, ...]:
+        self._check_category_exists(category_id)
+        descendants: set[str] = {category_id} if include_self else set()
+        frontier = {category_id}
+        while frontier:
+            next_frontier: set[str] = set()
+            for category in self.categories.values():
+                if category.parent_id in frontier and category.id not in descendants:
+                    next_frontier.add(category.id)
+            descendants.update(next_frontier)
+            frontier = next_frontier
+        return tuple(sorted(descendants))
+
+    def create(self, data: CategoryCreateInput) -> CategoryRecord:
+        if self.raise_on_create is not None:
+            raise self.raise_on_create
+        self.create_calls.append(data)
+        name = data.name.strip()
+        if not name:
+            raise CategoryValidationError("name must not be blank", {"field": "name"})
+        if data.parent_id is not None:
+            self._check_category_exists(data.parent_id)
+        record = CategoryRecord(
+            id=str(uuid.uuid4()),
+            name=name,
+            description=data.description.strip() if data.description else None,
+            parent_id=data.parent_id,
+        )
+        self.categories[record.id] = record
+        return record
+
+    def update(self, category_id: str, changes: CategoryUpdateInput) -> CategoryRecord | None:
+        if self.raise_on_update is not None:
+            raise self.raise_on_update
+        self.update_calls.append((category_id, changes))
+        existing = self.categories.get(category_id)
+        if existing is None:
+            return None
+        if changes.set_parent:
+            if changes.parent_id == category_id:
+                raise CategoryValidationError(
+                    "A category cannot be its own parent",
+                    {"id": category_id, "reason": "self_parent"},
+                )
+            if changes.parent_id is not None:
+                self._check_category_exists(changes.parent_id)
+                if self._would_cycle(category_id, changes.parent_id):
+                    raise CategoryHierarchyCycleError(category_id, changes.parent_id)
+        name = changes.name.strip() if changes.name is not None else existing.name
+        if not name:
+            raise CategoryValidationError("name must not be blank", {"field": "name"})
+        description = existing.description
+        if changes.set_description:
+            description = changes.description.strip() if changes.description else None
+        parent_id = changes.parent_id if changes.set_parent else existing.parent_id
+        updated = CategoryRecord(
+            id=existing.id,
+            name=name,
+            description=description,
+            parent_id=parent_id,
+        )
+        self.categories[category_id] = updated
+        return updated
+
+    def delete(self, category_id: str) -> bool:
+        if self.raise_on_delete is not None:
+            raise self.raise_on_delete
+        self.delete_calls.append(category_id)
+        if category_id not in self.categories:
+            return False
+        children = sorted(
+            category.id
+            for category in self.categories.values()
+            if category.parent_id == category_id
+        )
+        if children:
+            raise CategoryHasChildrenError(category_id, children)
+        del self.categories[category_id]
+        for memberships in self.memberships.values():
+            memberships.discard(category_id)
+        return True
+
+    def add_membership(
+        self, target_type: MemberTargetType, target_id: str, category_id: str
+    ) -> None:
+        if self.raise_on_membership is not None:
+            raise self.raise_on_membership
+        self.membership_calls.append(("add", target_type, target_id, category_id))
+        self._check_target_exists(target_type, target_id)
+        self._check_category_exists(category_id)
+        self.memberships.setdefault((target_type, target_id), set()).add(category_id)
+
+    def remove_membership(
+        self, target_type: MemberTargetType, target_id: str, category_id: str
+    ) -> None:
+        if self.raise_on_membership is not None:
+            raise self.raise_on_membership
+        self.membership_calls.append(("remove", target_type, target_id, category_id))
+        self._check_target_exists(target_type, target_id)
+        self._check_category_exists(category_id)
+        self.memberships.setdefault((target_type, target_id), set()).discard(category_id)
+
+    def category_ids_for_target(
+        self, target_type: MemberTargetType, target_id: str
+    ) -> tuple[str, ...]:
+        return tuple(sorted(self.memberships.get((target_type, target_id), set())))
+
+    def category_ids_for_targets(
+        self, target_type: MemberTargetType, target_ids: Iterable[str]
+    ) -> dict[str, tuple[str, ...]]:
+        return {
+            str(target_id): self.category_ids_for_target(target_type, str(target_id))
+            for target_id in target_ids
+        }
+
+
+class FakeRatingsRepository:
+    """In-memory ratings repository for API routing and envelope tests."""
+
+    def __init__(
+        self,
+        *,
+        paper_ids: Iterable[str] | None = None,
+        note_ids: Iterable[str] | None = None,
+        ratings: Mapping[tuple[RatingTarget, str, str], RatingRecord] | None = None,
+    ) -> None:
+        self.paper_ids = set(paper_ids) if paper_ids is not None else None
+        self.note_ids = set(note_ids) if note_ids is not None else None
+        self.ratings: dict[tuple[str, str, str], RatingRecord] = {
+            (target_type, target_id, user_id): record
+            for (target_type, target_id, user_id), record in (ratings or {}).items()
+        }
+        self.set_calls: list[tuple[str, str, int, str]] = []
+        self.raise_on_set: Exception | None = None
+
+    def _check_target_exists(self, target_type: RatingTarget, target_id: str) -> None:
+        known = self.paper_ids if target_type == "paper" else self.note_ids
+        if known is not None and target_id not in known:
+            raise RatingTargetNotFoundError(target_type, target_id)
+
+    def set_rating(
+        self,
+        target_type: RatingTarget,
+        target_id: str,
+        relevance: int,
+        *,
+        user_id: str,
+    ) -> RatingRecord:
+        if self.raise_on_set is not None:
+            raise self.raise_on_set
+        self.set_calls.append((target_type, target_id, relevance, user_id))
+        if isinstance(relevance, bool) or not isinstance(relevance, int) or not 1 <= relevance <= 5:
+            raise RatingValidationError(
+                "relevance must be an integer between 1 and 5",
+                {"field": "relevance", "value": relevance},
+            )
+        self._check_target_exists(target_type, target_id)
+        record = RatingRecord(
+            relevance=relevance,
+            created_at=datetime.now(UTC).isoformat(),
+        )
+        self.ratings[(target_type, target_id, user_id)] = record
+        return record
+
+    def get_rating(
+        self,
+        target_type: RatingTarget,
+        target_id: str,
+        *,
+        user_id: str,
+    ) -> RatingRecord | None:
+        return self.ratings.get((target_type, target_id, user_id))
+
+    def get_ratings(
+        self,
+        target_type: RatingTarget,
+        target_ids: Iterable[str],
+        *,
+        user_id: str,
+    ) -> dict[str, RatingRecord]:
+        result: dict[str, RatingRecord] = {}
+        for target_id in target_ids:
+            record = self.get_rating(target_type, str(target_id), user_id=user_id)
+            if record is not None:
+                result[str(target_id)] = record
+        return result
 
 
 def make_note_record(
@@ -452,11 +779,14 @@ class FakeNotesRepository:
 
 
 __all__ = [
+    "FakeCategoriesRepository",
     "FakeNeo4jClient",
     "FakeNotesRepository",
     "FakePapersRepository",
+    "FakeRatingsRepository",
     "FakeSchemaClient",
     "PaperConflictError",
+    "make_category_record",
     "make_note_record",
     "make_paper_record",
     "noop_schema_bootstrap",

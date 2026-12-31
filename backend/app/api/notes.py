@@ -2,10 +2,17 @@
 
 from typing import Annotated, cast
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.api.dependencies import (
+    get_categories_repository,
+    get_current_user_id,
+    get_notes_repository,
+    get_ratings_repository,
+)
 from app.api.errors import ApiError, ErrorResponse
+from app.graph.categories import CategoryRepositoryProtocol
 from app.graph.notes import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -19,7 +26,7 @@ from app.graph.notes import (
     NoteUpdateInput,
     ParentType,
 )
-from app.graph.schema import LOCAL_USER_ID
+from app.graph.ratings import RatingRepositoryProtocol
 
 router = APIRouter(tags=["notes"])
 
@@ -143,6 +150,8 @@ class NoteResponse(BaseModel):
     links: list[NoteLinkModel] = Field(default_factory=list)
     created_at: str
     updated_at: str
+    category_ids: list[str] = Field(default_factory=list)
+    rating: int | None = None
 
 
 class NoteListResponse(BaseModel):
@@ -152,7 +161,12 @@ class NoteListResponse(BaseModel):
     total: int
 
 
-def _note_response(record: NoteRecord) -> NoteResponse:
+def _note_response(
+    record: NoteRecord,
+    *,
+    category_ids: list[str] | None = None,
+    rating: int | None = None,
+) -> NoteResponse:
     return NoteResponse(
         id=record.id,
         kind=record.kind,
@@ -163,7 +177,29 @@ def _note_response(record: NoteRecord) -> NoteResponse:
         links=[NoteLinkModel(type=link.type, note_id=link.note_id) for link in record.links],
         created_at=record.created_at,
         updated_at=record.updated_at,
+        category_ids=list(category_ids or []),
+        rating=rating,
     )
+
+
+def _enrich_notes(
+    records: list[NoteRecord] | tuple[NoteRecord, ...],
+    *,
+    categories: CategoryRepositoryProtocol,
+    ratings: RatingRepositoryProtocol,
+    user_id: str,
+) -> list[NoteResponse]:
+    ids = [record.id for record in records]
+    category_map = categories.category_ids_for_targets("note", ids)
+    rating_map = ratings.get_ratings("note", ids, user_id=user_id) if ids else {}
+    return [
+        _note_response(
+            record,
+            category_ids=list(category_map.get(record.id, ())),
+            rating=(rating_map[record.id].relevance if record.id in rating_map else None),
+        )
+        for record in records
+    ]
 
 
 def _parent_input(model: NoteParentModel) -> NoteParent:
@@ -198,16 +234,6 @@ def _update_input(payload: NoteUpdateRequest) -> NoteUpdateInput:
         citations=tuple(citations) if "citations" in fields and citations is not None else None,
         links=_link_inputs(links) if "links" in fields and links is not None else None,
     )
-
-
-def get_notes_repository(request: Request) -> NoteRepositoryProtocol:
-    return cast(NoteRepositoryProtocol, request.app.state.notes_repository)
-
-
-def get_current_user_id() -> str:
-    """Return the acting user id; the seeded local user until auth exists (ADR 0006)."""
-
-    return LOCAL_USER_ID
 
 
 def _parse_parent_query(value: str) -> NoteParent:
@@ -250,6 +276,9 @@ def create_note(
 )
 def list_notes(
     repository: Annotated[NoteRepositoryProtocol, Depends(get_notes_repository)],
+    categories: Annotated[CategoryRepositoryProtocol, Depends(get_categories_repository)],
+    ratings: Annotated[RatingRepositoryProtocol, Depends(get_ratings_repository)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     parent: Annotated[
         str,
         Query(
@@ -263,7 +292,12 @@ def list_notes(
 ) -> NoteListResponse:
     page = repository.list_by_parent(_parse_parent_query(parent), limit=limit, offset=offset)
     return NoteListResponse(
-        items=[_note_response(item) for item in page.items],
+        items=_enrich_notes(
+            page.items,
+            categories=categories,
+            ratings=ratings,
+            user_id=user_id,
+        ),
         limit=page.limit,
         offset=page.offset,
         total=page.total,
@@ -279,11 +313,19 @@ def list_notes(
 def get_note(
     note_id: str,
     repository: Annotated[NoteRepositoryProtocol, Depends(get_notes_repository)],
+    categories: Annotated[CategoryRepositoryProtocol, Depends(get_categories_repository)],
+    ratings: Annotated[RatingRepositoryProtocol, Depends(get_ratings_repository)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
 ) -> NoteResponse:
     record = repository.get(note_id)
     if record is None:
         raise ApiError(404, "not_found", "Note not found", {"id": note_id})
-    return _note_response(record)
+    return _enrich_notes(
+        [record],
+        categories=categories,
+        ratings=ratings,
+        user_id=user_id,
+    )[0]
 
 
 @router.patch(
@@ -300,11 +342,19 @@ def update_note(
     note_id: str,
     payload: NoteUpdateRequest,
     repository: Annotated[NoteRepositoryProtocol, Depends(get_notes_repository)],
+    categories: Annotated[CategoryRepositoryProtocol, Depends(get_categories_repository)],
+    ratings: Annotated[RatingRepositoryProtocol, Depends(get_ratings_repository)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
 ) -> NoteResponse:
     record = repository.update(note_id, _update_input(payload))
     if record is None:
         raise ApiError(404, "not_found", "Note not found", {"id": note_id})
-    return _note_response(record)
+    return _enrich_notes(
+        [record],
+        categories=categories,
+        ratings=ratings,
+        user_id=user_id,
+    )[0]
 
 
 @router.delete(

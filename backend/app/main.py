@@ -5,14 +5,18 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api.categories import router as categories_router
 from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
 from app.api.notes import router as notes_router
 from app.api.papers import router as papers_router
+from app.api.ratings import router as ratings_router
 from app.core.config import Settings, get_settings
+from app.graph.categories import CategoriesRepository, CategoryRepositoryProtocol
 from app.graph.driver import GraphClient, Neo4jClient
 from app.graph.notes import NoteRepositoryProtocol, NotesRepository
 from app.graph.papers import PaperRepositoryProtocol, PapersRepository
+from app.graph.ratings import RatingRepositoryProtocol, RatingsRepository
 from app.graph.schema import apply_schema
 
 API_V1_PREFIX = "/api/v1"
@@ -38,6 +42,8 @@ def create_app(
     schema_bootstrap: Callable[[GraphClient], None] = apply_schema,
     papers_repository: PaperRepositoryProtocol | None = None,
     notes_repository: NoteRepositoryProtocol | None = None,
+    categories_repository: CategoryRepositoryProtocol | None = None,
+    ratings_repository: RatingRepositoryProtocol | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -65,6 +71,8 @@ def create_app(
         app.state.neo4j = client
         app.state.papers_repository = papers_repository or PapersRepository(client)
         app.state.notes_repository = notes_repository or NotesRepository(client)
+        app.state.categories_repository = categories_repository or CategoriesRepository(client)
+        app.state.ratings_repository = ratings_repository or RatingsRepository(client)
         try:
             yield
         finally:
@@ -82,6 +90,8 @@ def create_app(
     app.include_router(health_router, prefix=API_V1_PREFIX)
     app.include_router(papers_router, prefix=API_V1_PREFIX)
     app.include_router(notes_router, prefix=API_V1_PREFIX)
+    app.include_router(categories_router, prefix=API_V1_PREFIX)
+    app.include_router(ratings_router, prefix=API_V1_PREFIX)
     return app
 
 
