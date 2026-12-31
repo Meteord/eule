@@ -7,6 +7,18 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, TypeVar
 
+from app.graph.notes import DEFAULT_PAGE_SIZE as DEFAULT_NOTE_PAGE_SIZE
+from app.graph.notes import MAX_PAGE_SIZE as MAX_NOTE_PAGE_SIZE
+from app.graph.notes import (
+    NoteCreateInput,
+    NoteHasChildrenError,
+    NoteKind,
+    NoteLink,
+    NotePage,
+    NoteParent,
+    NoteRecord,
+    NoteUpdateInput,
+)
 from app.graph.papers import (
     DEFAULT_PAGE_SIZE,
     EDITABLE_FIELDS,
@@ -280,11 +292,172 @@ class FakePapersRepository:
         self.raise_on_get = error
 
 
+def make_note_record(
+    *,
+    note_id: str | None = None,
+    kind: NoteKind = "note",
+    title: str = "Note",
+    body: str = "Body",
+    parent: NoteParent | None = None,
+    author_id: str | None = None,
+    citations: Iterable[str] = (),
+    links: Iterable[NoteLink] = (),
+    created_at: str | None = None,
+    updated_at: str | None = None,
+) -> NoteRecord:
+    now = datetime.now(UTC).isoformat()
+    return NoteRecord(
+        id=note_id or str(uuid.uuid4()),
+        kind=kind,
+        title=title,
+        body=body,
+        parent=parent or NoteParent(type="paper", id="parent-paper"),
+        author_id=author_id,
+        citations=tuple(sorted(set(citations))),
+        links=tuple(sorted(set(links), key=lambda link: (link.type, link.note_id))),
+        created_at=created_at or now,
+        updated_at=updated_at or now,
+    )
+
+
+class FakeNotesRepository:
+    """In-memory note repository for API routing and envelope tests."""
+
+    def __init__(self, notes: Iterable[NoteRecord] = ()) -> None:
+        self.notes: dict[str, NoteRecord] = {note.id: note for note in notes}
+        self.create_calls: list[tuple[NoteCreateInput, str]] = []
+        self.get_calls: list[str] = []
+        self.list_calls: list[dict[str, Any]] = []
+        self.update_calls: list[tuple[str, NoteUpdateInput]] = []
+        self.delete_calls: list[str] = []
+        self.raise_on_create: Exception | None = None
+        self.raise_on_get: Exception | None = None
+        self.raise_on_list: Exception | None = None
+        self.raise_on_update: Exception | None = None
+        self.raise_on_delete: Exception | None = None
+
+    def create(self, data: NoteCreateInput, *, user_id: str) -> NoteRecord:
+        if self.raise_on_create is not None:
+            raise self.raise_on_create
+        self.create_calls.append((data, user_id))
+        note_id = str(uuid.uuid4())
+        now = datetime.now(UTC).isoformat()
+        citations = tuple(sorted(set(data.citations)))
+        links = tuple(sorted(set(data.links), key=lambda link: (link.type, link.note_id)))
+        record = NoteRecord(
+            id=note_id,
+            kind=data.kind,
+            title=data.title.strip(),
+            body=data.body,
+            parent=data.parent,
+            author_id=user_id,
+            citations=citations,
+            links=links,
+            created_at=now,
+            updated_at=now,
+        )
+        self.notes[note_id] = record
+        return record
+
+    def get(self, note_id: str) -> NoteRecord | None:
+        if self.raise_on_get is not None:
+            raise self.raise_on_get
+        self.get_calls.append(note_id)
+        return self.notes.get(note_id)
+
+    def list_by_parent(
+        self,
+        parent: NoteParent,
+        *,
+        limit: int = DEFAULT_NOTE_PAGE_SIZE,
+        offset: int = 0,
+    ) -> NotePage:
+        if self.raise_on_list is not None:
+            raise self.raise_on_list
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= MAX_NOTE_PAGE_SIZE
+        ):
+            raise ValueError(f"limit must be between 1 and {MAX_NOTE_PAGE_SIZE}")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
+        self.list_calls.append({"parent": parent, "limit": limit, "offset": offset})
+        matching = [note for note in self.notes.values() if note.parent == parent]
+        matching.sort(key=lambda note: (note.created_at, note.id), reverse=True)
+        return NotePage(
+            items=tuple(matching[offset : offset + limit]),
+            limit=limit,
+            offset=offset,
+            total=len(matching),
+        )
+
+    def update(self, note_id: str, changes: NoteUpdateInput) -> NoteRecord | None:
+        if self.raise_on_update is not None:
+            raise self.raise_on_update
+        self.update_calls.append((note_id, changes))
+        note = self.notes.get(note_id)
+        if note is None:
+            return None
+        if not any(
+            value is not None
+            for value in (
+                changes.kind,
+                changes.title,
+                changes.body,
+                changes.parent,
+                changes.citations,
+                changes.links,
+            )
+        ):
+            return note
+        citations = (
+            tuple(sorted(set(changes.citations)))
+            if changes.citations is not None
+            else note.citations
+        )
+        links = (
+            tuple(sorted(set(changes.links), key=lambda link: (link.type, link.note_id)))
+            if changes.links is not None
+            else note.links
+        )
+        updated = replace(
+            note,
+            kind=changes.kind if changes.kind is not None else note.kind,
+            title=changes.title.strip() if changes.title is not None else note.title,
+            body=changes.body if changes.body is not None else note.body,
+            parent=changes.parent if changes.parent is not None else note.parent,
+            citations=citations,
+            links=links,
+            updated_at=datetime.now(UTC).isoformat(),
+        )
+        self.notes[note_id] = updated
+        return updated
+
+    def delete(self, note_id: str) -> bool:
+        if self.raise_on_delete is not None:
+            raise self.raise_on_delete
+        self.delete_calls.append(note_id)
+        if note_id not in self.notes:
+            return False
+        children = sorted(
+            note.id
+            for note in self.notes.values()
+            if note.parent.type == "note" and note.parent.id == note_id
+        )
+        if children:
+            raise NoteHasChildrenError(note_id, children)
+        del self.notes[note_id]
+        return True
+
+
 __all__ = [
     "FakeNeo4jClient",
+    "FakeNotesRepository",
     "FakePapersRepository",
     "FakeSchemaClient",
     "PaperConflictError",
+    "make_note_record",
     "make_paper_record",
     "noop_schema_bootstrap",
 ]

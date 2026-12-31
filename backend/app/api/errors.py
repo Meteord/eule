@@ -11,6 +11,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.graph.notes import (
+    NoteHasChildrenError,
+    NoteHierarchyCycleError,
+    NoteTargetNotFoundError,
+    NoteValidationError,
+)
 from app.graph.papers import PaperConflictError
 
 logger = logging.getLogger(__name__)
@@ -109,6 +115,22 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(PaperConflictError)
     async def _handle_paper_conflict(_: Request, exc: PaperConflictError) -> JSONResponse:
         return error_response(409, "paper_conflict", str(exc), exc.details)
+
+    @app.exception_handler(NoteValidationError)
+    async def _handle_note_validation(_: Request, exc: NoteValidationError) -> JSONResponse:
+        return error_response(422, "validation_error", str(exc), exc.details)
+
+    @app.exception_handler(NoteTargetNotFoundError)
+    async def _handle_note_target_missing(_: Request, exc: NoteTargetNotFoundError) -> JSONResponse:
+        return error_response(404, "not_found", str(exc), exc.details)
+
+    @app.exception_handler(NoteHierarchyCycleError)
+    async def _handle_note_cycle(_: Request, exc: NoteHierarchyCycleError) -> JSONResponse:
+        return error_response(409, "note_hierarchy_cycle", str(exc), exc.details)
+
+    @app.exception_handler(NoteHasChildrenError)
+    async def _handle_note_children(_: Request, exc: NoteHasChildrenError) -> JSONResponse:
+        return error_response(409, "note_has_children", str(exc), exc.details)
 
     @app.exception_handler(Exception)
     async def _handle_unexpected_error(_: Request, exc: Exception) -> JSONResponse:
