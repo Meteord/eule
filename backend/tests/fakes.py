@@ -631,6 +631,10 @@ def make_note_record(
     links: Iterable[NoteLink] = (),
     created_at: str | None = None,
     updated_at: str | None = None,
+    detached_from_type: str | None = None,
+    detached_from_id: str | None = None,
+    detached_from_label: str | None = None,
+    detached_from_snapshot: str | None = None,
 ) -> NoteRecord:
     now = datetime.now(UTC).isoformat()
     return NoteRecord(
@@ -644,6 +648,10 @@ def make_note_record(
         links=tuple(sorted(set(links), key=lambda link: (link.type, link.note_id))),
         created_at=created_at or now,
         updated_at=updated_at or now,
+        detached_from_type=detached_from_type,
+        detached_from_id=detached_from_id,
+        detached_from_label=detached_from_label,
+        detached_from_snapshot=detached_from_snapshot,
     )
 
 
@@ -748,6 +756,14 @@ class FakeNotesRepository:
             if changes.links is not None
             else note.links
         )
+        detached_updates: dict[str, Any] = {}
+        if changes.parent is not None:
+            detached_updates = {
+                "detached_from_type": None,
+                "detached_from_id": None,
+                "detached_from_label": None,
+                "detached_from_snapshot": None,
+            }
         updated = replace(
             note,
             kind=changes.kind if changes.kind is not None else note.kind,
@@ -757,6 +773,7 @@ class FakeNotesRepository:
             citations=citations,
             links=links,
             updated_at=datetime.now(UTC).isoformat(),
+            **detached_updates,
         )
         self.notes[note_id] = updated
         return updated

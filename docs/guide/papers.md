@@ -29,13 +29,13 @@ Failures set `status = 'failed'` and store the reason in `ingest_error`. A faile
 
 ## Structure
 
-- **Sections** split a paper into structural units: `abstract`, `introduction`, `methods`, `results`, `discussion`, `references`, `other`. A section's text is the ordered concatenation of its chunks.
-- **Chunks** are retrieval-sized passages inside exactly one section (target 400–700 tokens, 10–15 % overlap, never crossing a section boundary). Chunks are what semantic and full-text search match on; hits are grouped back under their paper.
-- **Figures** are extracted images (including tables) with label, caption, OCR text, page, bounding box and a blob reference for the crop. Figures appear inline in the section reader and as search results with thumbnail and caption.
+- **Sections** split a paper into structural units: `abstract`, `introduction`, `methods`, `results`, `discussion`, `references`, `other`. A section's text is the ordered concatenation of its chunks. Re-ingest matches sections by normalized `(kind, title)` plus occurrence ordinal, keeping a matching section's UUID and updating `title`, `kind`, `order` and chunks in place.
+- **Chunks** are retrieval-sized passages inside exactly one section (target 400–700 tokens, 10–15 % overlap, never crossing a section boundary). Chunks are what semantic and full-text search match on; hits are grouped back under their paper. Chunks carry no user data and are always replaced on re-ingest.
+- **Figures** are extracted images (including tables) with label, caption, OCR text, page, bounding box and a blob reference for the crop. Figures appear inline in the section reader and as search results with thumbnail and caption. Re-ingest matches figures first by identical `image_blob` content hash, then by normalized label plus occurrence ordinal, keeping the UUID and updating properties in place. Unlabeled figures that match neither rule are unmatched.
 
 ## Citations and related papers
 
-Reference lists parsed by GROBID become `CITES` edges to papers (or stubs). On the Mistral OCR path, reference extraction is a known gap until an LLM-based extractor is added.
+Reference lists parsed by GROBID become `CITES` edges to papers (or stubs). There is one edge per ordered paper pair with `source` `"parsed"` or `"manual"`. Parsed writes never overwrite or duplicate a manual edge; manually adding a citation that is already parsed promotes the existing edge to manual. Stale cleanup removes only the paper's outgoing parsed edges, leaving manual, incoming and note citations untouched. On the Mistral OCR path, reference extraction is a known gap until an LLM-based extractor is added.
 
 Given a paper, `GET /api/v1/papers/{id}/related` suggests related papers and notes from shared citations, shared categories and paper-vector similarity. Related items are a separate endpoint so they never distort search ranking.
 
@@ -45,4 +45,4 @@ Given a paper, `GET /api/v1/papers/{id}/related` suggests related papers and not
 
 `PATCH /api/v1/papers/{id}` lets you correct `title`, `venue`, `year` and `abstract` by hand. Omitted fields stay unchanged; a non-null value becomes the effective value and is added to `manual_fields`; an explicit `null` removes the field from `manual_fields` and immediately restores the last automatic value (or removes the property when no automatic value exists). Values must be non-empty (send `null` to revert). Only those four fields are editable, and `manual_fields` accepts no other names.
 
-Manual fields are not overwritten by ingestion or re-ingestion. Manual citations are marked separately from parsed ones and are preserved when references are re-parsed. Derived content (sections, chunks, figures, parsed citation edges) is replaced; see [ADR 0004](../adr/0004-graph-data-model.md) and [ADR 0016](../adr/0016-reingest-preservation-and-stub-merge.md).
+Manual fields are not overwritten by ingestion or re-ingestion. Manual citations are marked separately from parsed ones and are preserved when references are re-parsed. Derived content (authors, sections, chunks, figures and parsed citation edges) is replaced atomically by the structure writer; validation failures or errors roll back the whole write. Shared authors still connected to other papers (or carrying other relationships) are kept. See [ADR 0004](../adr/0004-graph-data-model.md) and [ADR 0016](../adr/0016-reingest-preservation-and-stub-merge.md).

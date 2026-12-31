@@ -680,3 +680,51 @@ def test_delete_policy_rejects_parents_and_cleans_up_leaf_relationships(
 def test_get_and_update_missing_notes_return_none(repository: NotesRepository) -> None:
     assert repository.get("missing-id") is None
     assert repository.update("missing-id", NoteUpdateInput(title="New")) is None
+
+
+def test_patch_clears_detached_fields_only_on_explicit_reparent(
+    neo4j_client: Neo4jClient, repository: NotesRepository, parents: Parents
+) -> None:
+    note = _create(
+        repository,
+        NoteParent(type="paper", id=parents.paper_id),
+        title="Detached note",
+    )
+    neo4j_client.execute_write(
+        "MATCH (n:Note {id: $id}) "
+        "SET n.detached_from_type = 'section', "
+        "n.detached_from_id = $section_id, "
+        "n.detached_from_label = 'Old section', "
+        "n.detached_from_snapshot = 'methods: Old section'",
+        {"id": note.id, "section_id": parents.section_id},
+    )
+    detached = repository.get(note.id)
+    assert detached is not None
+    assert detached.detached_from_type == "section"
+    assert detached.detached_from_id == parents.section_id
+    assert detached.detached_from_label == "Old section"
+    assert detached.detached_from_snapshot == "methods: Old section"
+
+    title_only = repository.update(note.id, NoteUpdateInput(title="Updated title"))
+    assert title_only is not None
+    assert title_only.title == "Updated title"
+    assert title_only.detached_from_type == "section"
+    assert title_only.detached_from_id == parents.section_id
+    assert title_only.detached_from_label == "Old section"
+    assert title_only.detached_from_snapshot == "methods: Old section"
+
+    reparented = repository.update(
+        note.id,
+        NoteUpdateInput(parent=NoteParent(type="section", id=parents.section_id)),
+    )
+    assert reparented is not None
+    assert reparented.parent == NoteParent(type="section", id=parents.section_id)
+    assert reparented.detached_from_type is None
+    assert reparented.detached_from_id is None
+    assert reparented.detached_from_label is None
+    assert reparented.detached_from_snapshot is None
+    keys = neo4j_client.query(
+        "MATCH (n:Note {id: $id}) RETURN keys(n) AS keys",
+        {"id": note.id},
+    )[0]["keys"]
+    assert not any(str(key).startswith("detached_from_") for key in keys)
