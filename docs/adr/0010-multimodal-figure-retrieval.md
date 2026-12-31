@@ -10,8 +10,8 @@ Figures, tables and diagrams are extracted as images and should be findable by t
 ## Decision
 
 - Every extracted `Figure` gets **two representations**:
-  1. **Text representation:** `caption + OCR text` embedded in the `text` space (same as chunks).
-  2. **Image representation:** the figure crop embedded in an image-capable multimodal embedding space (`image`), which accepts both images and text queries in the same vector space.
+    1. **Text representation:** `caption + OCR text` embedded in the `text` space (same as chunks).
+    2. **Image representation:** the figure crop embedded in an image-capable multimodal embedding space (`image`), which accepts both images and text queries in the same vector space.
 - Figure crops are produced by PyMuPDF (from GROBID coordinates or OCR-path image regions), stored as blobs (ADR 0011) and served by `GET /api/v1/figures/{id}/image`.
 - A text search is embedded in both the text space and the multimodal space; both candidate lists are fused with the same RRF logic as other results (ADR 0009). A figure hit returns the image, caption, paper and page context.
 - **Graceful degradation:** if the registry has no image-capable space configured (or the provider lacks image support), figures are indexed and searched through caption/OCR text only. No schema or API change is needed to add the image space later; it is a new space plus a backfill of figure crops.

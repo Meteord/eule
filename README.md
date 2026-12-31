@@ -1,6 +1,18 @@
 # eule
 
-Eule is a local research knowledge base for papers, notes and figures. See `docs/architecture.md` for the design and `AGENTS.md` for conventions and commands.
+Eule is a local research knowledge base for papers, notes and figures. See the [documentation](https://meteord.github.io/eule/) for the user guide, operations and architecture; `AGENTS.md` covers conventions and commands.
+
+## Documentation
+
+The docs site is built with VitePress from `docs/` and deployed to GitHub Pages from `main`. Preview it locally with pnpm:
+
+```bash
+cd docs
+pnpm install
+pnpm dev        # http://localhost:5174/eule/
+```
+
+`pnpm build`, `pnpm check:links` and `pnpm lint` run the same checks as CI. See `docs/development/docs.md` for how the site is laid out.
 
 ## Development setup
 

@@ -9,7 +9,7 @@ Retrieval is the main value of Eule: researchers must find relevant papers, pass
 
 ## Decision
 
-**Embedding spaces.** Embeddings are described by named *spaces* declared in configuration (`EULE_EMBEDDING_SPACES`) and validated by a registry at startup. Each space has a name, provider, model, dimension and modalities. First set: `text` (text → text) and `image` (multimodal, text and image in one space; ADR 0010). Each `(label, space)` gets a vector property `emb_<space>` and a Neo4j vector index `vec_<label>_<space>` whose dimension comes from the registry. All calls go through one provider interface with typed inputs and query/document task hints.
+**Embedding spaces.** Embeddings are described by named _spaces_ declared in configuration (`EULE_EMBEDDING_SPACES`) and validated by a registry at startup. Each space has a name, provider, model, dimension and modalities. First set: `text` (text → text) and `image` (multimodal, text and image in one space; ADR 0010). Each `(label, space)` gets a vector property `emb_<space>` and a Neo4j vector index `vec_<label>_<space>` whose dimension comes from the registry. All calls go through one provider interface with typed inputs and query/document task hints.
 
 **Model changes.** Register a new space (e.g. `text_v2`), create the index, run a backfill job that embeds all covered nodes, switch the query config, then drop the old space. Nodes record the producing model in `embedding_meta`. No in-place dimension changes.
 
