@@ -415,3 +415,39 @@ def test_example_env_file_is_valid_and_selects_s3_backend() -> None:
     assert settings.blob_s3_region == "us-east-1"
     assert settings.blob_s3_access_key is not None
     assert settings.blob_s3_secret_key is not None
+
+
+def test_ingest_defaults_and_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+
+    defaults = Settings(_env_file=None)
+    assert defaults.ingest_max_pdf_bytes == 50 * 1024 * 1024
+    assert defaults.ingest_download_timeout_seconds == 30.0
+    assert defaults.ingest_max_metadata_bytes == 5 * 1024 * 1024
+
+    monkeypatch.setenv("EULE_INGEST_MAX_PDF_BYTES", "1234")
+    monkeypatch.setenv("EULE_INGEST_DOWNLOAD_TIMEOUT_SECONDS", "2.5")
+    monkeypatch.setenv("EULE_INGEST_MAX_METADATA_BYTES", "2048")
+    configured = Settings(_env_file=None)
+    assert configured.ingest_max_pdf_bytes == 1234
+    assert configured.ingest_download_timeout_seconds == 2.5
+    assert configured.ingest_max_metadata_bytes == 2048
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EULE_INGEST_MAX_PDF_BYTES", "0"),
+        ("EULE_INGEST_DOWNLOAD_TIMEOUT_SECONDS", "0"),
+        ("EULE_INGEST_DOWNLOAD_TIMEOUT_SECONDS", "-1"),
+        ("EULE_INGEST_MAX_METADATA_BYTES", "0"),
+    ],
+)
+def test_invalid_ingest_settings_are_rejected(
+    name: str, value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)

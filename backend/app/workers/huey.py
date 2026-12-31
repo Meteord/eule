@@ -15,6 +15,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -66,12 +67,12 @@ def _noop_ingest_handler(job: JobRecord) -> None:
 
 
 _handler_lock = threading.Lock()
-_ingest_handler: JobHandler = _noop_ingest_handler
+_ingest_handler: JobHandler | None = None
 
 
 def get_ingest_handler() -> JobHandler:
     with _handler_lock:
-        return _ingest_handler
+        return _ingest_handler or _noop_ingest_handler
 
 
 def set_ingest_handler(handler: JobHandler | None) -> None:
@@ -79,7 +80,47 @@ def set_ingest_handler(handler: JobHandler | None) -> None:
 
     global _ingest_handler
     with _handler_lock:
-        _ingest_handler = handler or _noop_ingest_handler
+        _ingest_handler = handler
+
+
+@lru_cache(maxsize=1)
+def _default_ingest_runtime() -> tuple[Settings, Any, Any, Any]:
+    """Lazily build graph/storage/HTTP resources for the real worker process."""
+
+    from app.graph.driver import Neo4jClient
+    from app.graph.papers import PapersRepository
+    from app.ingest.http import UrllibHttpClient
+    from app.storage import create_blob_store
+
+    settings = Settings()
+    client = Neo4jClient.from_settings(settings)
+    return (
+        settings,
+        PapersRepository(client),
+        create_blob_store(settings),
+        UrllibHttpClient(),
+    )
+
+
+def _default_handler_for(service: JobService) -> JobHandler:
+    from app.ingest.runtime import build_ingestion_handler
+
+    settings, papers_repository, blob_store, http = _default_ingest_runtime()
+    return build_ingestion_handler(
+        settings=settings,
+        papers_repository=papers_repository,
+        blob_store=blob_store,
+        job_service=service,
+        http=http,
+    )
+
+
+def _resolve_handler(service: JobService) -> JobHandler:
+    with _handler_lock:
+        override = _ingest_handler
+    if override is not None:
+        return override
+    return _default_handler_for(service)
 
 
 def register_tasks(
@@ -93,7 +134,7 @@ def register_tasks(
     @target_huey.task()
     def run_ingest_job(job_id: str) -> None:
         service = service_provider() if service_provider is not None else get_job_service()
-        handler = handler_provider() if handler_provider is not None else get_ingest_handler()
+        handler = handler_provider() if handler_provider is not None else _resolve_handler(service)
         service.execute_job(job_id, handler)
 
     return run_ingest_job

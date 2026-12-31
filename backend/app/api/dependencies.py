@@ -9,6 +9,7 @@ from app.graph.notes import NoteRepositoryProtocol
 from app.graph.papers import PaperRepositoryProtocol
 from app.graph.ratings import RatingRepositoryProtocol
 from app.graph.schema import LOCAL_USER_ID
+from app.storage.blobs import BlobStore
 from app.workers.jobs import JobService
 
 
@@ -32,6 +33,13 @@ def get_current_user_id() -> str:
     """Return the acting user id; the seeded local user until auth exists (ADR 0006)."""
 
     return LOCAL_USER_ID
+
+
+def get_blob_store(request: Request) -> BlobStore:
+    store = getattr(request.app.state, "blob_store", None)
+    if store is None:
+        raise RuntimeError("Blob store is not configured")
+    return cast(BlobStore, store)
 
 
 def get_job_service(request: Request) -> JobService:

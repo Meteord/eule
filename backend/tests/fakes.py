@@ -33,6 +33,7 @@ from app.graph.notes import (
 from app.graph.papers import (
     DEFAULT_PAGE_SIZE,
     EDITABLE_FIELDS,
+    IDENTIFIER_FIELDS,
     MAX_PAGE_SIZE,
     EditableField,
     InvalidManualFieldError,
@@ -42,6 +43,10 @@ from app.graph.papers import (
     PaperStatus,
     PaperUpsertInput,
     PaperUpsertResult,
+    normalize_arxiv_id,
+    normalize_doi,
+    normalize_openalex_id,
+    normalize_zotero_key,
 )
 from app.graph.ratings import (
     RatingRecord,
@@ -162,8 +167,11 @@ def make_paper_record(
     arxiv_id: str | None = None,
     openalex_id: str | None = None,
     zotero_key: str | None = None,
+    external_ids: Mapping[str, Any] | None = None,
     status: PaperStatus = "queued",
     source: str | None = None,
+    pdf_blob: str | None = None,
+    ingest_error: str | None = None,
     created_at: str | None = None,
     updated_at: str | None = None,
 ) -> PaperRecord:
@@ -184,8 +192,11 @@ def make_paper_record(
         arxiv_id=arxiv_id,
         openalex_id=openalex_id,
         zotero_key=zotero_key,
+        external_ids=dict(external_ids or {}),
         status=status,
         source=source,
+        pdf_blob=pdf_blob,
+        ingest_error=ingest_error,
         created_at=created_at or now,
         updated_at=updated_at or now,
     )
@@ -260,30 +271,113 @@ class FakePapersRepository:
             total=len(matching),
         )
 
+    @staticmethod
+    def _clean_text(value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+    @staticmethod
+    def _clean_year(value: object) -> int | None:
+        if isinstance(value, bool) or not isinstance(value, int):
+            return None
+        return value if value > 0 else None
+
     def upsert(self, data: PaperUpsertInput) -> PaperUpsertResult:
-        paper_id = str(uuid.uuid4())
+        if data.status is not None and data.status not in {
+            "stub",
+            "queued",
+            "fetching",
+            "parsing",
+            "embedding",
+            "ready",
+            "failed",
+        }:
+            raise ValueError(f"Unknown paper status: {data.status!r}")
+        normalized_values: dict[str, object] = {
+            "title": self._clean_text(data.title),
+            "venue": self._clean_text(data.venue),
+            "year": self._clean_year(data.year),
+            "abstract": self._clean_text(data.abstract),
+        }
+        identifiers: dict[str, str | None] = {
+            "doi": normalize_doi(data.doi),
+            "arxiv_id": normalize_arxiv_id(data.arxiv_id),
+            "openalex_id": normalize_openalex_id(data.openalex_id),
+            "zotero_key": normalize_zotero_key(data.zotero_key),
+        }
+        matches: dict[str, PaperRecord] = {}
+        conflicts: dict[str, str] = {}
+        for identifier in IDENTIFIER_FIELDS:
+            value = identifiers[identifier]
+            if value is None:
+                continue
+            for paper in self.papers.values():
+                if getattr(paper, identifier) == value:
+                    matches[paper.id] = paper
+                    conflicts[f"{identifier}={value}"] = paper.id
+        if len(matches) > 1:
+            raise PaperConflictError(conflicts)
         now = datetime.now(UTC).isoformat()
-        record = make_paper_record(
-            paper_id=paper_id,
-            title=data.title,
-            venue=data.venue,
-            year=data.year,
-            abstract=data.abstract,
-            auto_title=data.title,
-            auto_venue=data.venue,
-            auto_year=data.year,
-            auto_abstract=data.abstract,
-            doi=data.doi,
-            arxiv_id=data.arxiv_id,
-            openalex_id=data.openalex_id,
-            zotero_key=data.zotero_key,
-            status=data.status or "queued",
-            source=data.source,
-            created_at=now,
-            updated_at=now,
-        )
-        self.papers[paper_id] = record
-        return PaperUpsertResult(paper=record, created=True)
+        external_ids = dict(data.external_ids or {})
+        source = self._clean_text(data.source)
+        if not matches:
+            paper_id = str(uuid.uuid4())
+            record = make_paper_record(
+                paper_id=paper_id,
+                title=normalized_values["title"],
+                venue=normalized_values["venue"],
+                year=normalized_values["year"],
+                abstract=normalized_values["abstract"],
+                auto_title=normalized_values["title"],
+                auto_venue=normalized_values["venue"],
+                auto_year=normalized_values["year"],
+                auto_abstract=normalized_values["abstract"],
+                doi=identifiers["doi"],
+                arxiv_id=identifiers["arxiv_id"],
+                openalex_id=identifiers["openalex_id"],
+                zotero_key=identifiers["zotero_key"],
+                external_ids=external_ids,
+                status=data.status or "queued",
+                source=source,
+                created_at=now,
+                updated_at=now,
+            )
+            self.papers[paper_id] = record
+            return PaperUpsertResult(paper=record, created=True)
+
+        existing = next(iter(matches.values()))
+        updates: dict[str, Any] = {}
+        for identifier in IDENTIFIER_FIELDS:
+            value = identifiers[identifier]
+            if value is not None and not getattr(existing, identifier):
+                updates[identifier] = value
+        manual = set(existing.manual_fields)
+        for field_name in EDITABLE_FIELDS:
+            value = normalized_values[field_name]
+            if value is None:
+                continue
+            updates[f"auto_{field_name}"] = value
+            if field_name not in manual:
+                updates[field_name] = value
+        if data.status is not None and existing.status == "stub" and data.status != "stub":
+            updates["status"] = data.status
+        if source is not None and not existing.source:
+            updates["source"] = source
+        if external_ids:
+            merged = dict(existing.external_ids)
+            changed = False
+            for key, value in external_ids.items():
+                if key not in merged and value not in (None, ""):
+                    merged[key] = value
+                    changed = True
+            if changed:
+                updates["external_ids"] = merged
+        updates["updated_at"] = now
+        updated = replace(existing, **updates)
+        self.papers[updated.id] = updated
+        return PaperUpsertResult(paper=updated, created=False)
 
     def update_manual_metadata(
         self, paper_id: str, changes: Mapping[str, Any]
@@ -342,6 +436,22 @@ class FakePapersRepository:
             updated_at=datetime.now(UTC).isoformat(),
         )
         self.papers[paper_id] = updated
+        return updated
+
+    def update_pdf_blob(self, paper_id: str, pdf_blob: str) -> PaperRecord | None:
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ValueError("paper_id must not be blank")
+        if not isinstance(pdf_blob, str) or not pdf_blob.strip():
+            raise ValueError("pdf_blob must not be blank")
+        paper = self.papers.get(paper_id.strip())
+        if paper is None:
+            return None
+        updated = replace(
+            paper,
+            pdf_blob=pdf_blob.strip(),
+            updated_at=datetime.now(UTC).isoformat(),
+        )
+        self.papers[updated.id] = updated
         return updated
 
     def suggest_candidates(

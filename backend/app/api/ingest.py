@@ -1,0 +1,347 @@
+"""Ingestion intake endpoint: multipart PDF, direct URL and identifiers (ADR 0007)."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from app.api.dependencies import get_blob_store, get_job_service, get_papers_repository
+from app.api.errors import ApiError, ErrorResponse
+from app.core.config import DEFAULT_INGEST_MAX_PDF_BYTES
+from app.graph.papers import (
+    PaperRepositoryProtocol,
+    PaperStatus,
+    PaperUpsertInput,
+)
+from app.ingest.http import validate_http_url
+from app.ingest.identifiers import InvalidIdentifierError, parse_identifier
+from app.ingest.sources.resolve import SOURCE_URL_EXTERNAL_ID
+from app.ingest.validation import (
+    DEFAULT_UPLOAD_CHUNK_SIZE,
+    PdfTooLargeError,
+    PdfValidationError,
+    validated_pdf_chunks,
+)
+from app.storage.blobs import BlobStore
+from app.workers.jobs import JobService
+
+router = APIRouter(tags=["ingestion"])
+
+
+class PaperIngestResponse(BaseModel):
+    paper_id: str
+    job_id: str
+    status: PaperStatus
+
+
+class IngestJsonRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: Literal["url", "identifier"]
+    value: str = Field(min_length=1)
+
+    @field_validator("value")
+    @classmethod
+    def _strip_value(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("value must not be blank")
+        return stripped
+
+
+class UploadMetadataRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    title: str | None = None
+    venue: str | None = None
+    year: int | None = Field(default=None, ge=1, le=9999)
+    abstract: str | None = None
+    doi: str | None = None
+    arxiv_id: str | None = None
+    openalex_id: str | None = None
+
+    @field_validator("title", "venue", "abstract", "doi", "arxiv_id", "openalex_id")
+    @classmethod
+    def _clean_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+
+def _validation_error(
+    message: str,
+    errors: list[dict[str, Any]] | None = None,
+) -> ApiError:
+    return ApiError(422, "validation_error", message, {"errors": errors or []})
+
+
+def _json_validation_error(exc: ValidationError) -> ApiError:
+    return ApiError(
+        422,
+        "validation_error",
+        "Request validation failed",
+        {"errors": jsonable_encoder(exc.errors(include_url=False, include_context=False))},
+    )
+
+
+def _upsert_and_enqueue(
+    *,
+    papers: PaperRepositoryProtocol,
+    job_service: JobService,
+    data: PaperUpsertInput,
+    pdf_blob: str | None = None,
+) -> PaperIngestResponse:
+    result = papers.upsert(data)
+    paper = result.paper
+    if pdf_blob is not None:
+        updated = papers.update_pdf_blob(paper.id, pdf_blob)
+        if updated is None:
+            raise ApiError(500, "internal_error", "Paper disappeared during upload")
+        paper = updated
+    enqueued = job_service.enqueue_ingestion(paper.id)
+    if enqueued.created:
+        updated_paper = papers.update_status(paper.id, "queued")
+        if updated_paper is not None:
+            paper = updated_paper
+    return PaperIngestResponse(
+        paper_id=paper.id,
+        job_id=enqueued.job.id,
+        status=paper.status,
+    )
+
+
+def _ingest_identifier(
+    raw_identifier: str,
+    *,
+    papers: PaperRepositoryProtocol,
+    job_service: JobService,
+) -> PaperIngestResponse:
+    try:
+        parsed = parse_identifier(raw_identifier)
+    except InvalidIdentifierError as exc:
+        raise _validation_error(
+            "Invalid identifier",
+            [{"loc": ["body", "value"], "msg": str(exc), "type": "value_error"}],
+        ) from exc
+    if parsed.kind == "doi":
+        data = PaperUpsertInput(doi=parsed.value, status="queued", source="identifier")
+    elif parsed.kind == "arxiv_id":
+        data = PaperUpsertInput(arxiv_id=parsed.value, status="queued", source="identifier")
+    else:
+        data = PaperUpsertInput(openalex_id=parsed.value, status="queued", source="identifier")
+    return _upsert_and_enqueue(papers=papers, job_service=job_service, data=data)
+
+
+def _ingest_url(
+    raw_url: str,
+    *,
+    papers: PaperRepositoryProtocol,
+    job_service: JobService,
+) -> PaperIngestResponse:
+    try:
+        url = validate_http_url(raw_url)
+    except ValueError as exc:
+        raise _validation_error(
+            "Invalid URL",
+            [{"loc": ["body", "value"], "msg": str(exc), "type": "value_error"}],
+        ) from exc
+    return _upsert_and_enqueue(
+        papers=papers,
+        job_service=job_service,
+        data=PaperUpsertInput(
+            external_ids={SOURCE_URL_EXTERNAL_ID: url},
+            status="queued",
+            source="url",
+        ),
+    )
+
+
+async def _store_upload(
+    upload: Any,
+    *,
+    blob_store: BlobStore,
+    max_pdf_bytes: int,
+) -> str:
+    await upload.seek(0)
+
+    def chunks():  # type: ignore[no-untyped-def]
+        while True:
+            chunk = upload.file.read(DEFAULT_UPLOAD_CHUNK_SIZE)
+            if not chunk:
+                break
+            yield chunk
+
+    try:
+        return blob_store.put_stream(validated_pdf_chunks(chunks(), max_bytes=max_pdf_bytes))
+    except PdfTooLargeError as exc:
+        raise ApiError(
+            413,
+            "payload_too_large",
+            str(exc),
+            {"max_bytes": max_pdf_bytes},
+        ) from exc
+    except PdfValidationError as exc:
+        raise _validation_error(
+            "Invalid PDF upload",
+            [{"loc": ["body", "file"], "msg": str(exc), "type": "value_error"}],
+        ) from exc
+
+
+def _form_upload_metadata(form: Any) -> UploadMetadataRequest:
+    raw: dict[str, Any] = {}
+    for field_name in (
+        "title",
+        "venue",
+        "year",
+        "abstract",
+        "doi",
+        "arxiv_id",
+        "openalex_id",
+    ):
+        value = form.get(field_name)
+        if isinstance(value, str) and value.strip():
+            raw[field_name] = value.strip()
+    try:
+        return UploadMetadataRequest.model_validate(raw)
+    except ValidationError as exc:
+        raise _json_validation_error(exc) from exc
+
+
+@router.post(
+    "/papers/ingest",
+    status_code=202,
+    response_model=PaperIngestResponse,
+    summary="Create or reuse a paper and enqueue ingestion",
+    responses={
+        409: {"model": ErrorResponse},
+        413: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {
+                            "file": {"type": "string", "format": "binary"},
+                            "title": {"type": "string"},
+                            "venue": {"type": "string"},
+                            "year": {"type": "integer"},
+                            "abstract": {"type": "string"},
+                            "doi": {"type": "string"},
+                            "arxiv_id": {"type": "string"},
+                            "openalex_id": {"type": "string"},
+                        },
+                    },
+                },
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["source", "value"],
+                        "additionalProperties": False,
+                        "properties": {
+                            "source": {"type": "string", "enum": ["url", "identifier"]},
+                            "value": {"type": "string"},
+                        },
+                    }
+                },
+            },
+        }
+    },
+)
+async def ingest_paper(
+    request: Request,
+    papers: Annotated[PaperRepositoryProtocol, Depends(get_papers_repository)],
+    job_service: Annotated[JobService, Depends(get_job_service)],
+    blob_store: Annotated[BlobStore, Depends(get_blob_store)],
+) -> PaperIngestResponse:
+    content_type = request.headers.get("content-type", "")
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    settings = getattr(request.app.state, "settings", None)
+    max_pdf_bytes = (
+        settings.ingest_max_pdf_bytes if settings is not None else DEFAULT_INGEST_MAX_PDF_BYTES
+    )
+
+    if media_type == "application/json":
+        try:
+            payload = await request.json()
+        except Exception as exc:  # noqa: BLE001 - malformed JSON is a client error
+            raise _validation_error("Request body must be valid JSON") from exc
+        try:
+            parsed = IngestJsonRequest.model_validate(payload)
+        except ValidationError as exc:
+            raise _json_validation_error(exc) from exc
+        if parsed.source == "url":
+            return _ingest_url(parsed.value, papers=papers, job_service=job_service)
+        return _ingest_identifier(parsed.value, papers=papers, job_service=job_service)
+
+    if media_type in ("multipart/form-data", "application/x-www-form-urlencoded"):
+        try:
+            form = await request.form()
+        except Exception as exc:  # noqa: BLE001 - malformed form is a client error
+            raise _validation_error("Request form data is invalid") from exc
+        upload = form.get("file")
+        if upload is None:
+            upload = form.get("pdf")
+        if upload is not None and hasattr(upload, "file") and hasattr(upload, "filename"):
+            metadata = _form_upload_metadata(form)
+            blob_key = await _store_upload(
+                upload,
+                blob_store=blob_store,
+                max_pdf_bytes=max_pdf_bytes,
+            )
+            return _upsert_and_enqueue(
+                papers=papers,
+                job_service=job_service,
+                data=PaperUpsertInput(
+                    title=metadata.title,
+                    venue=metadata.venue,
+                    year=metadata.year,
+                    abstract=metadata.abstract,
+                    doi=metadata.doi,
+                    arxiv_id=metadata.arxiv_id,
+                    openalex_id=metadata.openalex_id,
+                    status="queued",
+                    source="upload",
+                ),
+                pdf_blob=blob_key,
+            )
+        url_value = form.get("url")
+        identifier_value = form.get("identifier")
+        if isinstance(url_value, str) and url_value.strip():
+            return _ingest_url(url_value, papers=papers, job_service=job_service)
+        if isinstance(identifier_value, str) and identifier_value.strip():
+            return _ingest_identifier(
+                identifier_value,
+                papers=papers,
+                job_service=job_service,
+            )
+        source = form.get("source")
+        value = form.get("value")
+        if isinstance(source, str) and source in ("url", "identifier") and isinstance(value, str):
+            if source == "url":
+                return _ingest_url(value, papers=papers, job_service=job_service)
+            return _ingest_identifier(value, papers=papers, job_service=job_service)
+        raise _validation_error(
+            "Provide a PDF file, a URL or an identifier",
+            [
+                {
+                    "loc": ["body"],
+                    "msg": "Provide multipart field 'file', 'url' or 'identifier'",
+                    "type": "value_error",
+                }
+            ],
+        )
+
+    raise ApiError(
+        415,
+        "unsupported_media_type",
+        "Use multipart/form-data for PDF uploads or application/json for URL/identifier requests",
+    )
