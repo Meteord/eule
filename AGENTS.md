@@ -13,10 +13,11 @@ docs/architecture.md     living architecture document
 docs/adr/                ADRs (index: docs/adr/README.md)
 infra/compose.yaml       Podman compose stack: neo4j + grobid
 .env.example             documented environment variables (copy to .env)
-.github/                 issue/PR templates, CI workflow, Dependabot
+.github/                 issue/PR templates, CI and Trivy workflows
 .pre-commit-config.yaml  git hooks: secret scan, hygiene, YAML, ruff
 .secrets.baseline        detect-secrets baseline
 .yamllint.yml            yamllint configuration
+renovate.json            dependency updates (Renovate)
 AGENTS.md, README.md, LICENSE
 ```
 
