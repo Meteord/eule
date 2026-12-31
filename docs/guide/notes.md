@@ -28,4 +28,6 @@ Notes are created and edited through the note editor (a dialog/drawer opened fro
 
 ## Notes survive re-ingestion
 
-Sections, chunks, figures and parsed citation edges are derived content and may be replaced when a paper is re-ingested. Notes (and categories and ratings) are user data and are never removed by re-ingestion. The graph model is in [ADR 0004](../adr/0004-graph-data-model.md) and [ADR 0005](../adr/0005-notes-and-argument-model.md).
+Sections, chunks, figures and parsed citation edges are derived content and may be replaced when a paper is re-ingested. Notes (and categories and ratings) are user data and are never removed by re-ingestion.
+
+If a re-ingest produces the same section or figure, its identity is preserved and your notes stay attached. If a section or figure with notes disappears, those notes are moved to the paper and marked with the old anchor as context; you can reattach them to a current section, figure or note. The graph model is in [ADR 0004](../adr/0004-graph-data-model.md), [ADR 0005](../adr/0005-notes-and-argument-model.md) and [ADR 0016](../adr/0016-reingest-preservation-and-stub-merge.md).

@@ -33,7 +33,7 @@ Each stage is a recorded job step; the paper's `status` reflects the furthest st
 5. **Embed** — compute vectors for every registered embedding space: chunks, paper title + abstract, figure caption/OCR text and figure crops.
 6. **Finalize** — link citations to papers that are now known and mark the paper `ready`.
 
-Failures set `status = 'failed'` and `ingest_error`; the paper can be retried. Jobs are idempotent: re-ingesting replaces derived content and reuses blobs by content hash, while notes, categories, ratings and manual metadata corrections stay untouched.
+Failures set `status = 'failed'` and `ingest_error`; the paper can be retried. Jobs are idempotent: re-ingesting replaces derived content and reuses blobs by content hash, while notes, categories, ratings, manual citations and manual metadata corrections stay untouched. Matching sections and figures keep their IDs so attached notes remain anchored; notes on sections or figures that disappear are moved to the paper with a snapshot of their old anchor ([ADR 0016](../adr/0016-reingest-preservation-and-stub-merge.md)).
 
 ## Good to know
 
