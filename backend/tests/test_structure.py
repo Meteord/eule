@@ -33,7 +33,11 @@ def _valid_structure() -> PaperStructure:
                 kind="methods",
                 title="Methods",
                 order=0,
-                chunks=(ChunkInput(text="Methods text", order=0, token_count=5),),
+                chunks=(
+                    ChunkInput(
+                        text="Methods text", order=0, token_count=5, char_start=0, char_end=12
+                    ),
+                ),
             ),
         ),
         figures=(FigureInput(order=0, label="Fig. 1", caption="A figure"),),
@@ -57,8 +61,8 @@ def test_normalize_sorts_cleans_and_deduplicates_structure() -> None:
                 title=" Results ",
                 order=2,
                 chunks=(
-                    ChunkInput(text="Second", order=1, token_count=3),
-                    ChunkInput(text="First", order=0, token_count=2),
+                    ChunkInput(text="Second", order=1, token_count=3, char_start=0, char_end=6),
+                    ChunkInput(text="First", order=0, token_count=2, char_start=0, char_end=5),
                 ),
             ),
             SectionInput(kind="introduction", title="Intro", order=1),
@@ -97,6 +101,7 @@ def test_normalize_sorts_cleans_and_deduplicates_structure() -> None:
     assert results.title == "Results"
     assert [chunk.text for chunk in results.chunks] == ["First", "Second"]
     assert [chunk.order for chunk in results.chunks] == [0, 1]
+    assert [(chunk.char_start, chunk.char_end) for chunk in results.chunks] == [(0, 5), (0, 6)]
     assert [figure.order for figure in normalized.figures] == [1, 2]
     assert normalized.figures[0].label is None
     assert normalized.figures[1] == FigureInput(
@@ -187,7 +192,11 @@ def test_normalize_keys_are_case_and_whitespace_insensitive() -> None:
                         kind="methods",
                         title="A",
                         order=0,
-                        chunks=(ChunkInput(text="   ", order=0, token_count=0),),
+                        chunks=(
+                            ChunkInput(
+                                text="   ", order=0, token_count=0, char_start=0, char_end=3
+                            ),
+                        ),
                     ),
                 ),
             ),
@@ -201,7 +210,15 @@ def test_normalize_keys_are_case_and_whitespace_insensitive() -> None:
                         kind="methods",
                         title="A",
                         order=0,
-                        chunks=(ChunkInput(text="x", order=0, token_count=-1),),
+                        chunks=(
+                            ChunkInput(
+                                text="x",
+                                order=0,
+                                token_count=-1,
+                                char_start=0,
+                                char_end=1,
+                            ),
+                        ),
                     ),
                 ),
             ),
@@ -216,13 +233,79 @@ def test_normalize_keys_are_case_and_whitespace_insensitive() -> None:
                         title="A",
                         order=0,
                         chunks=(
-                            ChunkInput(text="a", order=0, token_count=1),
-                            ChunkInput(text="b", order=0, token_count=1),
+                            ChunkInput(text="a", order=0, token_count=1, char_start=0, char_end=1),
+                            ChunkInput(text="b", order=0, token_count=1, char_start=0, char_end=1),
                         ),
                     ),
                 ),
             ),
             "Duplicate chunk order",
+        ),
+        (
+            lambda s: replace(
+                s,
+                sections=(
+                    SectionInput(
+                        kind="methods",
+                        title="A",
+                        order=0,
+                        chunks=(
+                            ChunkInput(
+                                text="x",
+                                order=0,
+                                token_count=1,
+                                char_start=-1,
+                                char_end=1,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            "char_start must be a non-negative integer",
+        ),
+        (
+            lambda s: replace(
+                s,
+                sections=(
+                    SectionInput(
+                        kind="methods",
+                        title="A",
+                        order=0,
+                        chunks=(
+                            ChunkInput(
+                                text="x",
+                                order=0,
+                                token_count=1,
+                                char_start=1,
+                                char_end=1,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            "char_end must be greater than char_start",
+        ),
+        (
+            lambda s: replace(
+                s,
+                sections=(
+                    SectionInput(
+                        kind="methods",
+                        title="A",
+                        order=0,
+                        chunks=(
+                            ChunkInput(
+                                text="xy",
+                                order=0,
+                                token_count=1,
+                                char_start=0,
+                                char_end=1,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            "character span must match text length",
         ),
         (
             lambda s: replace(

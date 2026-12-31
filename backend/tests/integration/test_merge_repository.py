@@ -235,7 +235,11 @@ def test_merge_fills_metadata_propagates_manual_fields_and_discards_stub_structu
                     kind="methods",
                     title="Methods",
                     order=0,
-                    chunks=(ChunkInput(text="Target method", order=0, token_count=2),),
+                    chunks=(
+                        ChunkInput(
+                            text="Target method", order=0, token_count=2, char_start=0, char_end=13
+                        ),
+                    ),
                 ),
             ),
             figures=(FigureInput(order=0, label="Fig. T", caption="Target fig"),),
@@ -254,7 +258,11 @@ def test_merge_fills_metadata_propagates_manual_fields_and_discards_stub_structu
                     kind="introduction",
                     title="Introduction",
                     order=0,
-                    chunks=(ChunkInput(text="Stub intro", order=0, token_count=2),),
+                    chunks=(
+                        ChunkInput(
+                            text="Stub intro", order=0, token_count=2, char_start=0, char_end=10
+                        ),
+                    ),
                 ),
             ),
             figures=(FigureInput(order=0, label="Fig. S", caption="Stub fig"),),
@@ -549,7 +557,11 @@ def test_merge_reparents_notes_detaches_stub_anchors_and_keeps_target_notes_unto
                     kind="methods",
                     title="Methods",
                     order=0,
-                    chunks=(ChunkInput(text="Target text", order=0, token_count=2),),
+                    chunks=(
+                        ChunkInput(
+                            text="Target text", order=0, token_count=2, char_start=0, char_end=11
+                        ),
+                    ),
                 ),
             ),
         ),
@@ -568,7 +580,11 @@ def test_merge_reparents_notes_detaches_stub_anchors_and_keeps_target_notes_unto
                     kind="introduction",
                     title="Introduction",
                     order=0,
-                    chunks=(ChunkInput(text="Stub intro", order=0, token_count=2),),
+                    chunks=(
+                        ChunkInput(
+                            text="Stub intro", order=0, token_count=2, char_start=0, char_end=10
+                        ),
+                    ),
                 ),
             ),
             figures=(
@@ -922,7 +938,9 @@ def test_merge_rejects_unknown_relationship_types_and_properties_without_changes
                     kind="methods",
                     title="Methods",
                     order=0,
-                    chunks=(ChunkInput(text="Text", order=0, token_count=1),),
+                    chunks=(
+                        ChunkInput(text="Text", order=0, token_count=1, char_start=0, char_end=4),
+                    ),
                 ),
             )
         ),
@@ -1116,7 +1134,9 @@ def test_merge_failure_mid_transaction_rolls_back_everything(
                     kind="methods",
                     title="Methods",
                     order=0,
-                    chunks=(ChunkInput(text="Text", order=0, token_count=1),),
+                    chunks=(
+                        ChunkInput(text="Text", order=0, token_count=1, char_start=0, char_end=4),
+                    ),
                 ),
             ),
             citations=(CitationInput(paper_id=other.id),),

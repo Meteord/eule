@@ -23,6 +23,19 @@ from app.graph.structure import (
     StructureTargetNotFoundError,
     StructureValidationError,
 )
+from app.ingest.parsing.models import (
+    ParsedAuthor,
+    ParsedDocument,
+    ParsedFigure,
+    ParsedMetadata,
+    ParsedSection,
+)
+from app.ingest.structure import (
+    ChunkingConfig,
+    normalize_section_text,
+    reconstruct_section_text,
+    write_parsed_document_structure,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -102,7 +115,8 @@ def _chunk_rows(client: Neo4jClient, section_id: str) -> list[dict[str, Any]]:
         for row in client.query(
             "MATCH (s:Section {id: $section_id})-[r:HAS_CHUNK]->(c:Chunk) "
             "RETURN c.id AS id, c.text AS text, c.order AS order, "
-            "c.token_count AS token_count, r.order AS edge_order "
+            "c.token_count AS token_count, c.char_start AS char_start, "
+            "c.char_end AS char_end, r.order AS edge_order "
             "ORDER BY r.order, c.id",
             {"section_id": section_id},
         )
@@ -207,15 +221,19 @@ def test_first_write_matches_structure(neo4j_client: Neo4jClient, repos: Repos) 
                 title="Introduction",
                 order=0,
                 chunks=(
-                    ChunkInput(text="Intro one", order=0, token_count=4),
-                    ChunkInput(text="Intro two", order=1, token_count=5),
+                    ChunkInput(text="Intro one", order=0, token_count=4, char_start=0, char_end=9),
+                    ChunkInput(text="Intro two", order=1, token_count=5, char_start=0, char_end=9),
                 ),
             ),
             SectionInput(
                 kind="methods",
                 title="Methods",
                 order=1,
-                chunks=(ChunkInput(text="Method text", order=0, token_count=2),),
+                chunks=(
+                    ChunkInput(
+                        text="Method text", order=0, token_count=2, char_start=0, char_end=11
+                    ),
+                ),
             ),
         ),
         figures=(
@@ -261,10 +279,12 @@ def test_first_write_matches_structure(neo4j_client: Neo4jClient, repos: Repos) 
         ("Intro one", 0, 4, 0),
         ("Intro two", 1, 5, 1),
     ]
+    assert [(row["char_start"], row["char_end"]) for row in intro_chunks] == [(0, 9), (0, 9)]
     methods_chunks = _chunk_rows(neo4j_client, sections[1]["id"])
     assert [(row["text"], row["order"], row["token_count"]) for row in methods_chunks] == [
         ("Method text", 0, 2)
     ]
+    assert (methods_chunks[0]["char_start"], methods_chunks[0]["char_end"]) == (0, 11)
 
     figures = _figure_rows(neo4j_client, paper.id)
     assert len(figures) == 2
@@ -285,6 +305,179 @@ def test_first_write_matches_structure(neo4j_client: Neo4jClient, repos: Repos) 
     ]
 
 
+class _FixedCitationResolver:
+    def __init__(self, citation: CitationInput) -> None:
+        self._citation = citation
+
+    def resolve_citations(
+        self,
+        paper_id: str,
+        document: ParsedDocument,
+    ) -> tuple[CitationInput, ...]:
+        return (self._citation,)
+
+
+def test_mapped_document_writes_spans_and_reingest_preserves_user_data(
+    neo4j_client: Neo4jClient, repos: Repos
+) -> None:
+    paper = _make_paper(repos.papers, "Auto title", year=2020, abstract="Auto abstract")
+    cited = _make_paper(repos.papers, "Cited")
+    manual_target = _make_paper(repos.papers, "Manual target")
+    document = ParsedDocument(
+        metadata=ParsedMetadata(
+            title="Parsed title",
+            abstract="Parsed abstract",
+            authors=(ParsedAuthor(name="Ada Lovelace", orcid="0000-0002-1825-0097"),),
+        ),
+        sections=(
+            ParsedSection(
+                kind="introduction",
+                title="  Introduction  ",
+                order=0,
+                text="Alpha beta gamma. Delta epsilon zeta. Eta theta iota. Kappa lambda mu.",
+            ),
+            ParsedSection(
+                kind="methods",
+                title="  Methods  ",
+                order=1,
+                text="One two three. Four five six. Seven eight nine.",
+            ),
+        ),
+        figures=(
+            ParsedFigure(
+                order=0,
+                label="Fig. 1",
+                caption="Mapped caption",
+                page=2,
+                bbox=(1.0, 2.0, 3.0, 4.0),
+                ocr_text="Mapped OCR",
+                image_blob="mapped-blob",
+            ),
+        ),
+    )
+    resolver = _FixedCitationResolver(
+        CitationInput(paper_id=cited.id, context="See cited"),
+    )
+    config = ChunkingConfig(target_tokens=6, overlap_tokens=1)
+
+    structure = write_parsed_document_structure(
+        repos.structure,
+        paper.id,
+        document,
+        chunking=config,
+        citation_resolver=resolver,
+    )
+
+    assert [(author.name, author.orcid) for author in structure.authors] == [
+        ("Ada Lovelace", "0000-0002-1825-0097")
+    ]
+    sections = _section_rows(neo4j_client, paper.id)
+    assert [(row["kind"], row["title"], row["order"]) for row in sections] == [
+        ("introduction", "Introduction", 0),
+        ("methods", "Methods", 1),
+    ]
+    section_ids = {row["title"]: row["id"] for row in sections}
+    for title, parsed_section in zip(("Introduction", "Methods"), document.sections, strict=True):
+        rows = _chunk_rows(neo4j_client, section_ids[title])
+        assert len(rows) > 1
+        chunks = tuple(
+            ChunkInput(
+                text=row["text"],
+                order=row["order"],
+                token_count=row["token_count"],
+                char_start=row["char_start"],
+                char_end=row["char_end"],
+            )
+            for row in rows
+        )
+        normalized = normalize_section_text(parsed_section.text)
+        assert reconstruct_section_text(chunks) == normalized
+        for row in rows:
+            assert 0 <= row["char_start"] < row["char_end"] <= len(normalized)
+            assert row["text"] == normalized[row["char_start"] : row["char_end"]]
+            assert row["token_count"] == len(row["text"].split())
+            assert row["edge_order"] == row["order"]
+
+    figures = _figure_rows(neo4j_client, paper.id)
+    assert len(figures) == 1
+    assert figures[0]["label"] == "Fig. 1"
+    assert figures[0]["caption"] == "Mapped caption"
+    assert figures[0]["ocr_text"] == "Mapped OCR"
+    assert figures[0]["page"] == 2
+    assert figures[0]["bbox"] == [1.0, 2.0, 3.0, 4.0]
+    assert figures[0]["image_blob"] == "mapped-blob"
+    assert _citation_rows(neo4j_client, paper.id) == [
+        {"target_id": cited.id, "source": "parsed", "context": "See cited"}
+    ]
+
+    old_section_id = section_ids["Methods"]
+    old_figure_id = figures[0]["id"]
+    category = repos.categories.create(CategoryCreateInput(name="Mapped topic"))
+    repos.categories.add_membership("paper", paper.id, category.id)
+    repos.ratings.set_rating("paper", paper.id, 4, user_id=LOCAL_USER_ID)
+    manual_paper = repos.papers.update_manual_metadata(paper.id, {"title": "Manual title"})
+    assert manual_paper is not None
+    section_note = _make_note(
+        repos.notes,
+        NoteParent(type="section", id=old_section_id),
+        title="Section note",
+    )
+    figure_note = _make_note(
+        repos.notes,
+        NoteParent(type="figure", id=old_figure_id),
+        title="Figure note",
+    )
+    repos.categories.add_membership("note", section_note, category.id)
+    repos.ratings.set_rating("note", section_note, 5, user_id=LOCAL_USER_ID)
+    assert repos.structure.add_manual_citation(paper.id, manual_target.id, context="manual context")
+
+    write_parsed_document_structure(
+        repos.structure,
+        paper.id,
+        document,
+        chunking=config,
+        citation_resolver=resolver,
+    )
+
+    reingested_sections = {row["title"]: row for row in _section_rows(neo4j_client, paper.id)}
+    assert reingested_sections["Methods"]["id"] == old_section_id
+    reingested_figures = _figure_rows(neo4j_client, paper.id)
+    assert [row["id"] for row in reingested_figures] == [old_figure_id]
+    for note_id, expected_parent, expected_labels in (
+        (section_note, old_section_id, ["Section"]),
+        (figure_note, old_figure_id, ["Figure"]),
+    ):
+        state = _note_rows(neo4j_client, note_id)
+        assert state["parent_id"] == expected_parent
+        assert state["parent_labels"] == expected_labels
+        assert state["detached_from_type"] is None
+        assert state["detached_from_id"] is None
+        assert state["detached_from_label"] is None
+        assert state["detached_from_snapshot"] is None
+
+    current_paper = repos.papers.get(paper.id)
+    assert current_paper is not None
+    assert current_paper.title == "Manual title"
+    assert current_paper.manual_fields == ("title",)
+    assert repos.categories.category_ids_for_target("paper", paper.id) == (category.id,)
+    assert repos.categories.category_ids_for_target("note", section_note) == (category.id,)
+    paper_rating = repos.ratings.get_rating("paper", paper.id, user_id=LOCAL_USER_ID)
+    note_rating = repos.ratings.get_rating("note", section_note, user_id=LOCAL_USER_ID)
+    assert paper_rating is not None and paper_rating.relevance == 4
+    assert note_rating is not None and note_rating.relevance == 5
+    edges = {row["target_id"]: row for row in _citation_rows(neo4j_client, paper.id)}
+    assert edges[cited.id] == {
+        "target_id": cited.id,
+        "source": "parsed",
+        "context": "See cited",
+    }
+    assert edges[manual_target.id] == {
+        "target_id": manual_target.id,
+        "source": "manual",
+        "context": "manual context",
+    }
+
+
 def test_reingest_preserves_user_data_and_applies_matching_and_detachment(
     neo4j_client: Neo4jClient, repos: Repos
 ) -> None:
@@ -302,19 +495,29 @@ def test_reingest_preserves_user_data_and_applies_matching_and_detachment(
                 kind="abstract",
                 title="Abstract",
                 order=0,
-                chunks=(ChunkInput(text="Abstract text", order=0, token_count=2),),
+                chunks=(
+                    ChunkInput(
+                        text="Abstract text", order=0, token_count=2, char_start=0, char_end=13
+                    ),
+                ),
             ),
             SectionInput(
                 kind="methods",
                 title="Methods",
                 order=1,
-                chunks=(ChunkInput(text="Old method", order=0, token_count=2),),
+                chunks=(
+                    ChunkInput(
+                        text="Old method", order=0, token_count=2, char_start=0, char_end=10
+                    ),
+                ),
             ),
             SectionInput(
                 kind="discussion",
                 title="Removed section",
                 order=2,
-                chunks=(ChunkInput(text="Gone text", order=0, token_count=2),),
+                chunks=(
+                    ChunkInput(text="Gone text", order=0, token_count=2, char_start=0, char_end=9),
+                ),
             ),
         ),
         figures=(
@@ -403,22 +606,34 @@ def test_reingest_preserves_user_data_and_applies_matching_and_detachment(
                 kind="abstract",
                 title="Abstract",
                 order=0,
-                chunks=(ChunkInput(text="New abstract text", order=0, token_count=4),),
+                chunks=(
+                    ChunkInput(
+                        text="New abstract text", order=0, token_count=4, char_start=0, char_end=17
+                    ),
+                ),
             ),
             SectionInput(
                 kind="methods",
                 title="METHODS",
                 order=1,
                 chunks=(
-                    ChunkInput(text="New method one", order=0, token_count=2),
-                    ChunkInput(text="New method two", order=1, token_count=2),
+                    ChunkInput(
+                        text="New method one", order=0, token_count=2, char_start=0, char_end=14
+                    ),
+                    ChunkInput(
+                        text="New method two", order=1, token_count=2, char_start=0, char_end=14
+                    ),
                 ),
             ),
             SectionInput(
                 kind="results",
                 title="Results",
                 order=2,
-                chunks=(ChunkInput(text="Results text", order=0, token_count=2),),
+                chunks=(
+                    ChunkInput(
+                        text="Results text", order=0, token_count=2, char_start=0, char_end=12
+                    ),
+                ),
             ),
         ),
         figures=(
@@ -573,13 +788,17 @@ def test_idempotent_rerun_has_no_duplicates_or_note_detachment(
                 kind="introduction",
                 title="Introduction",
                 order=0,
-                chunks=(ChunkInput(text="Intro", order=0, token_count=2),),
+                chunks=(
+                    ChunkInput(text="Intro", order=0, token_count=2, char_start=0, char_end=5),
+                ),
             ),
             SectionInput(
                 kind="methods",
                 title="Methods",
                 order=1,
-                chunks=(ChunkInput(text="Methods", order=0, token_count=2),),
+                chunks=(
+                    ChunkInput(text="Methods", order=0, token_count=2, char_start=0, char_end=7),
+                ),
             ),
         ),
         figures=(
@@ -743,7 +962,9 @@ def test_unmatched_nodes_without_notes_are_deleted(neo4j_client: Neo4jClient, re
                     kind="methods",
                     title="Methods",
                     order=0,
-                    chunks=(ChunkInput(text="Text", order=0, token_count=1),),
+                    chunks=(
+                        ChunkInput(text="Text", order=0, token_count=1, char_start=0, char_end=4),
+                    ),
                 ),
             ),
             figures=(FigureInput(order=0, label="Fig. 1", caption="Caption"),),
@@ -893,7 +1114,9 @@ def test_validation_and_missing_targets_are_rejected_before_writing(
                     kind="methods",
                     title="Methods",
                     order=0,
-                    chunks=(ChunkInput(text="Text", order=0, token_count=1),),
+                    chunks=(
+                        ChunkInput(text="Text", order=0, token_count=1, char_start=0, char_end=4),
+                    ),
                 ),
             )
         ),
@@ -978,7 +1201,11 @@ def test_failure_mid_write_rolls_back_previous_graph(
                     kind="methods",
                     title="Methods",
                     order=0,
-                    chunks=(ChunkInput(text="Old chunk", order=0, token_count=1),),
+                    chunks=(
+                        ChunkInput(
+                            text="Old chunk", order=0, token_count=1, char_start=0, char_end=9
+                        ),
+                    ),
                 ),
                 SectionInput(kind="discussion", title="Removed", order=1),
             ),
@@ -1015,7 +1242,11 @@ def test_failure_mid_write_rolls_back_previous_graph(
                         kind="methods",
                         title="Methods",
                         order=0,
-                        chunks=(ChunkInput(text="New chunk", order=0, token_count=1),),
+                        chunks=(
+                            ChunkInput(
+                                text="New chunk", order=0, token_count=1, char_start=0, char_end=9
+                            ),
+                        ),
                     ),
                 ),
                 figures=(

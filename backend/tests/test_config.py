@@ -632,3 +632,47 @@ def test_invalid_mistral_ocr_and_figure_settings_are_rejected(
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_chunking_defaults_and_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+
+    defaults = Settings(_env_file=None)
+    assert defaults.chunk_target_tokens == 500
+    assert defaults.chunk_overlap_tokens == 75
+
+    monkeypatch.setenv("EULE_CHUNK_TARGET_TOKENS", "640")
+    monkeypatch.setenv("EULE_CHUNK_OVERLAP_TOKENS", "90")
+    configured = Settings(_env_file=None)
+    assert configured.chunk_target_tokens == 640
+    assert configured.chunk_overlap_tokens == 90
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EULE_CHUNK_TARGET_TOKENS", "0"),
+        ("EULE_CHUNK_TARGET_TOKENS", "-1"),
+        ("EULE_CHUNK_OVERLAP_TOKENS", "-1"),
+    ],
+)
+def test_invalid_chunking_settings_are_rejected(
+    name: str, value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize("overlap", ["500", "600"])
+def test_chunk_overlap_must_be_less_than_target(
+    overlap: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_CHUNK_TARGET_TOKENS", "500")
+    monkeypatch.setenv("EULE_CHUNK_OVERLAP_TOKENS", overlap)
+
+    with pytest.raises(ValidationError, match="chunk_overlap_tokens must be less"):
+        Settings(_env_file=None)
