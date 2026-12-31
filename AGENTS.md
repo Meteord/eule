@@ -79,6 +79,8 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
 
+Graph integration tests start a disposable Neo4j container with Podman and skip when Podman or the image is unavailable; pull `docker.io/library/neo4j:5-community` before running them. The API applies the Neo4j schema and seeds the local user at startup.
+
 **Frontend** (once `frontend/` exists):
 
 ```bash
