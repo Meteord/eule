@@ -19,12 +19,24 @@ Notes are where your own thinking lives. A **Note** is a knowledge atom with the
 ## What a note can hold
 
 - **Markdown body** with a title.
-- **One parent** (`{type: paper | section | figure | note, id}`) — the thing the note is about. Notes form trees under their parents.
-- **Citations** — links to papers the note cites.
-- **Typed links to other notes**: `SUPPORTS`, `CONTRADICTS`, `REFINES`, `RELATED_TO`. These build an argument graph over your reading.
+- **One parent** (`{type: paper | section | figure | note, id}`) — the thing the note is about. Notes form trees under their parents. Changing the parent is an explicit `PATCH`; a note cannot be its own parent and the hierarchy cannot contain cycles.
+- **Citations** — manual `CITES` links to papers the note cites.
+- **Typed links to other notes**: `SUPPORTS`, `CONTRADICTS`, `REFINES`, `RELATED_TO`. Links are stored as directed edges; `RELATED_TO` is treated as symmetric in queries. A note cannot link to itself, and duplicate links are collapsed.
 - **Categories** and a **relevance rating** (1–5), just like papers.
 
-Notes are created and edited through the note editor (a dialog/drawer opened from a paper, section, figure or note): Markdown editing with preview, kind selector, citation picker and typed links. The API is `POST /api/v1/notes`, `GET/PATCH/DELETE /api/v1/notes/{id}`; `GET /api/v1/notes?parent=...` lists notes under a parent.
+Notes are created and edited through the note editor (a dialog/drawer opened from a paper, section, figure or note): Markdown editing with preview, kind selector, citation picker and typed links. The API is:
+
+- `POST /api/v1/notes` with `kind`, `title`, `body`, `parent` (`{type, id}`), optional `citations` (paper ids) and `links` (`[{type, note_id}]`). The note gets one `PART_OF` edge to its parent, a `WROTE` edge from the current user, manual citation edges and the typed links.
+- `GET /api/v1/notes/{id}` returns the note with its parent, direct citation paper ids and outgoing typed links.
+- `PATCH /api/v1/notes/{id}` updates any of `kind`, `title`, `body`, `parent`, `citations` or `links`. Omitted fields stay unchanged; providing `citations` or `links` replaces that full set. Reparenting must be explicit.
+- `GET /api/v1/notes?parent=<type>:<id>` lists the direct notes on a parent, where `<type>` is `paper`, `section`, `figure` or `note` and `<id>` is its UUID (for example `parent=paper:11111111-1111-1111-1111-111111111111`). Results are paginated with `limit` and `offset` (`items`, `limit`, `offset`, `total`).
+- `DELETE /api/v1/notes/{id}` deletes a note that has no child notes.
+
+Missing notes or targets return the `404` envelope, invalid kinds/link types/payloads return `422`, and hierarchy cycles or deleting a note that still has child notes return `409`.
+
+## Deleting notes
+
+Deleting a note is only allowed for a **leaf** (a note with no child notes). If other notes are attached under it, `DELETE /api/v1/notes/{id}` returns `409` with the child note ids so deleting a parent never orphans or silently removes subnotes. Reparent or delete the children first. Deleting a leaf removes the note and its relationships (`PART_OF`, `WROTE`, citations and typed links); other notes remain intact.
 
 ## Notes survive re-ingestion
 
