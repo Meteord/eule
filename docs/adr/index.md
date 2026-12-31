@@ -23,6 +23,9 @@ Decisions are recorded following [ADR 0001](0001-record-architecture-decisions.m
 | [0017](0017-evidence-gated-claims.md)                 | Evidence-gated claims                                                    | Accepted                                                 |
 | [0018](0018-contradiction-surfacing.md)               | Contradiction surfacing                                                  | Accepted                                                 |
 | [0019](0019-s3-compatible-blob-storage.md)            | S3-compatible blob storage with RustFS in the local stack                | Accepted                                                 |
+| [0020](0020-graph-aware-retrieval.md)                 | Graph-aware retrieval over the curated knowledge graph                   | Accepted                                                 |
+| [0021](0021-llm-provider-boundary.md)                 | LLM provider boundary for API-based models                               | Accepted                                                 |
+| [0022](0022-agentic-graph-rag.md)                     | Agentic Graph RAG: bounded, read-only graph exploration                  | Accepted                                                 |
 
 ## Adding a decision
 
