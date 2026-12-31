@@ -44,6 +44,9 @@ DEFAULT_EMBEDDING_MAX_RETRIES = 3
 DEFAULT_EMBEDDING_RETRY_BASE_DELAY_SECONDS = 1.0
 DEFAULT_EMBEDDING_MAX_RETRY_DELAY_SECONDS = 30.0
 DEFAULT_EMBEDDING_BATCH_SIZE = 64
+DEFAULT_LLM_TIMEOUT_SECONDS = 60.0
+DEFAULT_LLM_MAX_OUTPUT_TOKENS = 1024
+DEFAULT_LLM_MAX_RETRIES = 2
 
 _NEO4J_URI_SCHEMES = frozenset({"bolt", "bolt+s", "bolt+ssc", "neo4j", "neo4j+s", "neo4j+ssc"})
 _S3_ENDPOINT_SCHEMES = frozenset({"http", "https"})
@@ -212,6 +215,17 @@ class Settings(BaseSettings):
     )
     embedding_batch_size: int = Field(default=DEFAULT_EMBEDDING_BATCH_SIZE, ge=1)
 
+    llm_base_url: str | None = Field(default=None)
+    llm_api_key: SecretStr | None = Field(default=None)
+    llm_model: str | None = Field(default=None)
+    llm_timeout_seconds: float = Field(
+        default=DEFAULT_LLM_TIMEOUT_SECONDS, gt=0, allow_inf_nan=False
+    )
+    llm_max_output_tokens: int = Field(default=DEFAULT_LLM_MAX_OUTPUT_TOKENS, ge=1)
+    llm_max_retries: int = Field(default=DEFAULT_LLM_MAX_RETRIES, ge=0, le=10)
+    llm_supports_tools: bool | None = Field(default=None)
+    llm_supports_structured_output: bool | None = Field(default=None)
+
     @field_validator("blob_backend", mode="before")
     @classmethod
     def _validate_blob_backend(cls, value: object) -> str:
@@ -257,9 +271,9 @@ class Settings(BaseSettings):
     def _validate_embedding_spaces(cls, value: object) -> dict[str, dict[str, object]]:
         return spaces_to_config(parse_embedding_spaces(value))
 
-    @field_validator("embedding_api_url", mode="before")
+    @field_validator("embedding_api_url", "llm_base_url", mode="before")
     @classmethod
-    def _validate_embedding_api_url(cls, value: object) -> str | None:
+    def _validate_optional_api_url(cls, value: object) -> str | None:
         if value is None:
             return None
         if not isinstance(value, str):
@@ -268,10 +282,27 @@ class Settings(BaseSettings):
             return None
         return _validate_http_base_url(value)
 
-    @field_validator("embedding_api_key", mode="before")
+    @field_validator("embedding_api_key", "llm_api_key", mode="before")
     @classmethod
-    def _validate_embedding_api_key(cls, value: object) -> SecretStr | None:
+    def _validate_optional_api_key(cls, value: object) -> SecretStr | None:
         return _validate_optional_secret(value)
+
+    @field_validator("llm_model", mode="before")
+    @classmethod
+    def _validate_llm_model(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("must be a string")
+        cleaned = value.strip()
+        return cleaned or None
+
+    @field_validator("llm_supports_tools", "llm_supports_structured_output", mode="before")
+    @classmethod
+    def _validate_optional_bool(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("blob_s3_endpoint_url", mode="before")
     @classmethod

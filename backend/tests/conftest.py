@@ -1,5 +1,6 @@
 """Shared pytest fixtures, including a disposable Neo4j test container."""
 
+import os
 import secrets
 import shutil
 import socket
@@ -7,6 +8,10 @@ import subprocess
 import time
 import uuid
 from collections.abc import Iterator
+
+# Keep PydanticAI offline and quiet in tests: no banner or version-check network calls.
+os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
+os.environ.setdefault("PYDANTIC_AI_NO_VERSION_CHECK", "1")
 
 import pytest
 from neo4j import GraphDatabase

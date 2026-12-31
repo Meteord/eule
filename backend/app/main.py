@@ -20,6 +20,7 @@ from app.graph.notes import NoteRepositoryProtocol, NotesRepository
 from app.graph.papers import PaperRepositoryProtocol, PapersRepository
 from app.graph.ratings import RatingRepositoryProtocol, RatingsRepository
 from app.graph.schema import apply_schema
+from app.llm.service import LLMService
 from app.search.factory import build_embedding_service
 from app.search.registry import EmbeddingSpaceRegistry, parse_embedding_spaces
 from app.search.service import EmbeddingService
@@ -55,6 +56,7 @@ def create_app(
     job_service: JobService | None = None,
     blob_store: BlobStore | None = None,
     embedding_service: EmbeddingService | None = None,
+    llm_service: LLMService | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -107,6 +109,17 @@ def create_app(
                     blob_store=resolved_blob_store,
                 )
 
+        resolved_llm_service = llm_service
+        if resolved_llm_service is None:
+            resolved_llm_service = LLMService(resolved_settings)
+            if resolved_settings is not None and resolved_llm_service.configured:
+                try:
+                    resolved_llm_service.require_model()
+                except Exception:
+                    await resolved_llm_service.aclose()
+                    client.close()
+                    raise
+
         app.state.neo4j = client
         app.state.papers_repository = papers_repository or PapersRepository(client)
         app.state.notes_repository = notes_repository or NotesRepository(client)
@@ -117,9 +130,11 @@ def create_app(
         app.state.settings = resolved_settings
         app.state.embedding_registry = embedding_registry
         app.state.embedding_service = resolved_embedding_service
+        app.state.llm_service = resolved_llm_service
         try:
             yield
         finally:
+            await resolved_llm_service.aclose()
             client.close()
 
     app = FastAPI(
