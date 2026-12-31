@@ -5,6 +5,7 @@ from typing import cast
 from fastapi import Request
 
 from app.graph.categories import CategoryRepositoryProtocol
+from app.graph.content import ContentRepositoryProtocol
 from app.graph.notes import NoteRepositoryProtocol
 from app.graph.papers import PaperRepositoryProtocol
 from app.graph.ratings import RatingRepositoryProtocol
@@ -16,6 +17,10 @@ from app.workers.jobs import JobService
 
 def get_papers_repository(request: Request) -> PaperRepositoryProtocol:
     return cast(PaperRepositoryProtocol, request.app.state.papers_repository)
+
+
+def get_content_repository(request: Request) -> ContentRepositoryProtocol:
+    return cast(ContentRepositoryProtocol, request.app.state.content_repository)
 
 
 def get_notes_repository(request: Request) -> NoteRepositoryProtocol:
