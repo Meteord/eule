@@ -13,7 +13,11 @@ from neo4j import GraphDatabase
 
 from app.core.config import Settings
 from app.graph.driver import Neo4jClient
-from app.graph.schema import SCHEMA_CONSTRAINTS, SCHEMA_FULLTEXT_INDEXES
+from app.graph.schema import (
+    SCHEMA_CONSTRAINTS,
+    SCHEMA_FULLTEXT_INDEXES,
+    SHOW_INDEXES_QUERY,
+)
 
 NEO4J_IMAGE = "docker.io/library/neo4j:5-community"
 READY_TIMEOUT_SECONDS = 120.0
@@ -132,6 +136,9 @@ def neo4j_client(neo4j_settings: Settings) -> Iterator[Neo4jClient]:
             client.execute_schema(constraint.drop_ddl)
         for index in SCHEMA_FULLTEXT_INDEXES:
             client.execute_schema(index.drop_ddl)
+        for row in client.query(SHOW_INDEXES_QUERY):
+            if row["type"] == "VECTOR":
+                client.execute_schema(f"DROP INDEX {row['name']} IF EXISTS")
         client.execute_write("MATCH (n) DETACH DELETE n")
         yield client
     finally:

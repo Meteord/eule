@@ -9,6 +9,7 @@ from app.graph.notes import NoteRepositoryProtocol
 from app.graph.papers import PaperRepositoryProtocol
 from app.graph.ratings import RatingRepositoryProtocol
 from app.graph.schema import LOCAL_USER_ID
+from app.search.service import EmbeddingService
 from app.storage.blobs import BlobStore
 from app.workers.jobs import JobService
 
@@ -40,6 +41,13 @@ def get_blob_store(request: Request) -> BlobStore:
     if store is None:
         raise RuntimeError("Blob store is not configured")
     return cast(BlobStore, store)
+
+
+def get_embedding_service(request: Request) -> EmbeddingService:
+    service = getattr(request.app.state, "embedding_service", None)
+    if service is None:
+        raise RuntimeError("Embedding service is not configured")
+    return cast(EmbeddingService, service)
 
 
 def get_job_service(request: Request) -> JobService:

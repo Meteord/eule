@@ -20,6 +20,10 @@ from app.graph.notes import NoteRepositoryProtocol, NotesRepository
 from app.graph.papers import PaperRepositoryProtocol, PapersRepository
 from app.graph.ratings import RatingRepositoryProtocol, RatingsRepository
 from app.graph.schema import apply_schema
+from app.search.factory import build_embedding_service
+from app.search.registry import EmbeddingSpaceRegistry, parse_embedding_spaces
+from app.search.service import EmbeddingService
+from app.search.store import Neo4jVectorStore
 from app.storage import BlobStore, create_blob_store
 from app.workers.jobs import JobService
 
@@ -50,6 +54,7 @@ def create_app(
     ratings_repository: RatingRepositoryProtocol | None = None,
     job_service: JobService | None = None,
     blob_store: BlobStore | None = None,
+    embedding_service: EmbeddingService | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -72,11 +77,35 @@ def create_app(
             client.close()
             raise RuntimeError(_connection_error_message(uri, exc)) from exc
 
+        embedding_registry = (
+            parse_embedding_spaces(resolved_settings.embedding_spaces)
+            if resolved_settings is not None
+            else EmbeddingSpaceRegistry()
+        )
+
         try:
-            schema_bootstrap(client)
+            if schema_bootstrap is apply_schema:
+                apply_schema(client, embedding_registry)
+            else:
+                schema_bootstrap(client)
         except Exception as exc:
             client.close()
             raise RuntimeError(_schema_error_message(uri, exc)) from exc
+
+        resolved_embedding_service = embedding_service
+        if resolved_embedding_service is None:
+            if resolved_settings is not None:
+                resolved_embedding_service = build_embedding_service(
+                    resolved_settings,
+                    client=client,
+                    blob_store=resolved_blob_store,
+                )
+            else:
+                resolved_embedding_service = EmbeddingService(
+                    registry=embedding_registry,
+                    store=Neo4jVectorStore(client),
+                    blob_store=resolved_blob_store,
+                )
 
         app.state.neo4j = client
         app.state.papers_repository = papers_repository or PapersRepository(client)
@@ -86,6 +115,8 @@ def create_app(
         app.state.job_service = job_service
         app.state.blob_store = resolved_blob_store
         app.state.settings = resolved_settings
+        app.state.embedding_registry = embedding_registry
+        app.state.embedding_service = resolved_embedding_service
         try:
             yield
         finally:

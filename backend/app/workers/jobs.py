@@ -32,6 +32,7 @@ from app.core.config import (
 
 JobState = Literal["queued", "running", "retrying", "succeeded", "failed"]
 JobStage = Literal["resolve", "fetch", "parse", "structure", "embed", "finalize"]
+JobKind = Literal["ingestion", "embedding_backfill"]
 FailureKind = Literal["transient", "permanent"]
 
 JOB_STATES: tuple[JobState, ...] = (
@@ -52,6 +53,8 @@ JOB_STAGES: tuple[JobStage, ...] = (
     "finalize",
 )
 DEFAULT_JOB_STAGE: JobStage = "resolve"
+EMBEDDING_BACKFILL_TARGET = "embedding-backfill"
+JOB_KINDS: tuple[JobKind, ...] = ("ingestion", "embedding_backfill")
 
 ORPHANED_JOB_ERROR = "Worker stopped before the job completed"
 DEFAULT_BUSY_TIMEOUT_SECONDS = 5.0
@@ -69,7 +72,8 @@ CREATE TABLE IF NOT EXISTS ingest_jobs (
     updated_at TEXT NOT NULL,
     started_at TEXT,
     finished_at TEXT,
-    next_attempt_at TEXT
+    next_attempt_at TEXT,
+    job_kind TEXT NOT NULL DEFAULT 'ingestion'
 )
 """
 
@@ -92,8 +96,8 @@ _SELECT_ACTIVE_JOBS_SQL = (
 _INSERT_JOB_SQL = """
 INSERT INTO ingest_jobs (
     id, paper_id, stage, state, attempt_count, max_attempts, last_error,
-    created_at, updated_at, started_at, finished_at, next_attempt_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    created_at, updated_at, started_at, finished_at, next_attempt_at, job_kind
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 
@@ -134,6 +138,7 @@ class JobRecord:
     started_at: str | None
     finished_at: str | None
     next_attempt_at: str | None
+    kind: JobKind = "ingestion"
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,6 +226,9 @@ def _parse_iso(value: str) -> datetime:
 
 
 def _record_from_row(row: sqlite3.Row) -> JobRecord:
+    keys = row.keys()
+    raw_kind = row["job_kind"] if "job_kind" in keys else "ingestion"
+    kind: JobKind = raw_kind if raw_kind in JOB_KINDS else "ingestion"
     return JobRecord(
         id=str(row["id"]),
         paper_id=str(row["paper_id"]),
@@ -234,6 +242,7 @@ def _record_from_row(row: sqlite3.Row) -> JobRecord:
         started_at=row["started_at"],
         finished_at=row["finished_at"],
         next_attempt_at=row["next_attempt_at"],
+        kind=kind,
     )
 
 
@@ -303,6 +312,15 @@ class JobStore:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 connection.execute(CREATE_TABLE_SQL)
+                columns = {
+                    str(row["name"])
+                    for row in connection.execute("PRAGMA table_info(ingest_jobs)").fetchall()
+                }
+                if "job_kind" not in columns:
+                    connection.execute(
+                        "ALTER TABLE ingest_jobs "
+                        "ADD COLUMN job_kind TEXT NOT NULL DEFAULT 'ingestion'"
+                    )
                 connection.execute(CREATE_ACTIVE_INDEX_SQL)
             except BaseException:
                 connection.execute("ROLLBACK")
@@ -337,6 +355,7 @@ class JobStore:
         stage: JobStage,
         max_attempts: int,
         now: datetime,
+        job_kind: JobKind = "ingestion",
     ) -> tuple[JobRecord, bool]:
         now_iso = _iso(now)
         with self._write_transaction() as connection:
@@ -359,6 +378,7 @@ class JobStore:
                     None,
                     None,
                     None,
+                    job_kind,
                 ),
             )
             row = connection.execute(_SELECT_JOB_SQL, (job_id,)).fetchone()
@@ -504,7 +524,9 @@ class JobStore:
                         failed.append(_record_from_row(failed_row))
                 else:
                     connection.execute(
-                        "UPDATE ingest_jobs SET state = 'queued', stage = ?, "
+                        "UPDATE ingest_jobs SET state = 'queued', "
+                        "stage = CASE WHEN job_kind = 'embedding_backfill' "
+                        "THEN 'embed' ELSE ? END, "
                         "last_error = ?, updated_at = ?, finished_at = NULL, "
                         "next_attempt_at = NULL "
                         "WHERE id = ? AND state = 'running'",
@@ -570,6 +592,25 @@ class JobService:
             stage=normalized_stage,
             max_attempts=self._max_attempts,
             now=now,
+        )
+        if created:
+            self._scheduler.schedule(job.id, eta=None)
+        return JobEnqueueResult(job=job, created=created)
+
+    def enqueue_embedding_backfill(self) -> JobEnqueueResult:
+        """Ensure one active embedding backfill job exists and schedule it.
+
+        Backfill jobs share the operational job store and queue. At most one
+        active backfill job exists; calling again returns it unchanged.
+        """
+
+        now = self._now()
+        job, created = self._store.create_or_get_active(
+            EMBEDDING_BACKFILL_TARGET,
+            stage="embed",
+            max_attempts=self._max_attempts,
+            now=now,
+            job_kind="embedding_backfill",
         )
         if created:
             self._scheduler.schedule(job.id, eta=None)

@@ -3,11 +3,13 @@
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.search.registry import parse_embedding_spaces, spaces_to_config
 
 # backend/app/core/config.py -> repository root
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -36,6 +38,12 @@ DEFAULT_OCR_RENDER_DPI = 150
 DEFAULT_FIGURE_CROP_DPI = 150
 DEFAULT_CHUNK_TARGET_TOKENS = 500
 DEFAULT_CHUNK_OVERLAP_TOKENS = 75
+DEFAULT_EMBEDDING_TIMEOUT_SECONDS = 60.0
+DEFAULT_EMBEDDING_MAX_RESPONSE_BYTES = 20 * 1024 * 1024
+DEFAULT_EMBEDDING_MAX_RETRIES = 3
+DEFAULT_EMBEDDING_RETRY_BASE_DELAY_SECONDS = 1.0
+DEFAULT_EMBEDDING_MAX_RETRY_DELAY_SECONDS = 30.0
+DEFAULT_EMBEDDING_BATCH_SIZE = 64
 
 _NEO4J_URI_SCHEMES = frozenset({"bolt", "bolt+s", "bolt+ssc", "neo4j", "neo4j+s", "neo4j+ssc"})
 _S3_ENDPOINT_SCHEMES = frozenset({"http", "https"})
@@ -190,6 +198,20 @@ class Settings(BaseSettings):
     chunk_target_tokens: int = Field(default=DEFAULT_CHUNK_TARGET_TOKENS, ge=1)
     chunk_overlap_tokens: int = Field(default=DEFAULT_CHUNK_OVERLAP_TOKENS, ge=0)
 
+    embedding_spaces: Any = Field(default_factory=dict)
+    embedding_api_url: str | None = Field(default=None)
+    embedding_api_key: SecretStr | None = Field(default=None)
+    embedding_timeout_seconds: float = Field(default=DEFAULT_EMBEDDING_TIMEOUT_SECONDS, gt=0)
+    embedding_max_response_bytes: int = Field(default=DEFAULT_EMBEDDING_MAX_RESPONSE_BYTES, ge=1)
+    embedding_max_retries: int = Field(default=DEFAULT_EMBEDDING_MAX_RETRIES, ge=0)
+    embedding_retry_base_delay_seconds: float = Field(
+        default=DEFAULT_EMBEDDING_RETRY_BASE_DELAY_SECONDS, ge=0
+    )
+    embedding_max_retry_delay_seconds: float = Field(
+        default=DEFAULT_EMBEDDING_MAX_RETRY_DELAY_SECONDS, ge=0
+    )
+    embedding_batch_size: int = Field(default=DEFAULT_EMBEDDING_BATCH_SIZE, ge=1)
+
     @field_validator("blob_backend", mode="before")
     @classmethod
     def _validate_blob_backend(cls, value: object) -> str:
@@ -229,6 +251,27 @@ class Settings(BaseSettings):
             raise ValueError("must be a string")
         cleaned = value.strip()
         return cleaned or None
+
+    @field_validator("embedding_spaces", mode="before")
+    @classmethod
+    def _validate_embedding_spaces(cls, value: object) -> dict[str, dict[str, object]]:
+        return spaces_to_config(parse_embedding_spaces(value))
+
+    @field_validator("embedding_api_url", mode="before")
+    @classmethod
+    def _validate_embedding_api_url(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("must be an http:// or https:// URL with a host")
+        if not value.strip():
+            return None
+        return _validate_http_base_url(value)
+
+    @field_validator("embedding_api_key", mode="before")
+    @classmethod
+    def _validate_embedding_api_key(cls, value: object) -> SecretStr | None:
+        return _validate_optional_secret(value)
 
     @field_validator("blob_s3_endpoint_url", mode="before")
     @classmethod

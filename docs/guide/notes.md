@@ -5,7 +5,7 @@ description: Your own notes, claims, annotations and summaries and how they conn
 
 # Notes & annotations
 
-Notes are where your own thinking lives. A **Note** is a knowledge atom with the same identity and retrieval treatment as papers, but written and owned by a researcher. Notes are embedded when they are saved, so they show up in search immediately.
+Notes are where your own thinking lives. A **Note** is a knowledge atom with the same identity and retrieval treatment as papers, but written and owned by a researcher. Notes are embedded from title and body when they are saved, so they show up in search immediately. Embedding is best-effort after the note write commits: if the provider is unavailable or rejects the call, the note is still saved and returned successfully, and the embedding backfill job repairs the missing vector later.
 
 ## Kinds
 

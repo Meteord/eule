@@ -21,14 +21,14 @@ The `/` page of the SPA offers the query input, mode, type and filter controls, 
 
 ## How a query runs
 
-1. The query is embedded once per applicable embedding space (for figures: the text space for captions and OCR text, and the multimodal space for image vectors).
+1. The query is embedded once per applicable embedding space (for figures: the text space for captions and OCR text, and an image-capable multimodal space for figure crop vectors, if configured). Queries and documents use the provider task hint where the provider supports it.
 2. Full-text queries (Neo4j Lucene indexes) and vector queries (one per index, `top_k` each) run in parallel; filters are applied in the surrounding Cypher query.
 3. Candidate lists are fused with Reciprocal Rank Fusion (`score = Σ 1/(k + rank)`, `k = 60`) in the application layer. `keyword` and `semantic` modes are the same pipeline with one source disabled.
 4. Hits are hydrated and grouped: chunk hits collapse under their paper and section, keeping the best chunk and score. The typed results are `paper`, `note` and `figure`, each with snippet, score and context; figure hits carry an image and caption.
 
 ## Finding figures with text
 
-Figures are indexed twice: caption plus OCR text in the text space, and the figure crop in the multimodal image space. A text query runs against both and the lists are fused, so a figure is found through its wording as well as its visual content. If no image-capable space is configured, figures are still searchable through caption and OCR text — adding the image space later needs no schema or API change.
+Figures are indexed twice: caption plus OCR text in the text space, and the figure crop in the multimodal image space. A text query runs against both and the lists are fused, so a figure is found through its wording as well as its visual content. If no image-capable space (or adapter) is configured, figures are still searchable through caption and OCR text — adding the image space later needs no schema or API change; register the space and run the backfill. Embedding spaces, provider configuration and the `embedding_meta` model marker are described in [Configuration](../operations/configuration.md#embedding-spaces).
 
 ## Retrieval quality
 

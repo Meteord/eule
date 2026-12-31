@@ -28,8 +28,8 @@ cp .env.example .env
 | `EULE_MISTRAL_OCR_TIMEOUT_SECONDS`, `EULE_MISTRAL_OCR_MAX_RESPONSE_BYTES`                                               | Per-page OCR request timeout (default 60 seconds) and maximum accepted response size (default 20 MiB)                                                                                                                        |
 | `EULE_MISTRAL_OCR_MAX_RETRIES`, `EULE_MISTRAL_OCR_RETRY_BASE_DELAY_SECONDS`, `EULE_MISTRAL_OCR_MAX_RETRY_DELAY_SECONDS` | Bounded retries for OCR timeouts, transport errors, 429 rate limits and 5xx responses (default 3 retries, 1s base exponential backoff capped at 30s); `Retry-After` is honored up to the cap                                 |
 | `EULE_MISTRAL_OCR_MAX_PAGES`, `EULE_OCR_RENDER_DPI`, `EULE_FIGURE_CROP_DPI`                                             | Page limit before rendering for OCR (default 100), page render DPI for OCR requests (default 150) and crop DPI for stored figure images (default 150)                                                                        |
-| `EULE_EMBEDDING_SPACES`                                                                                                 | JSON registry of embedding spaces: name → `{provider, model, dims, modalities}` ([ADR 0009](../adr/0009-embedding-spaces-and-hybrid-retrieval.md))                                                                           |
-| Provider-specific keys                                                                                                  | e.g. `EULE_VOYAGE_API_KEY`, `EULE_OPENAI_API_KEY` — whichever providers the registry names                                                                                                                                   |
+| `EULE_EMBEDDING_SPACES`                                                                                                 | JSON registry of embedding spaces: name → `{provider, model, version?, dims, modalities}` ([ADR 0009](../adr/0009-embedding-spaces-and-hybrid-retrieval.md), [ADR 0010](../adr/0010-multimodal-figure-retrieval.md))         |
+| `EULE_EMBEDDING_API_URL`, `EULE_EMBEDDING_API_KEY`                                                                      | Endpoint base URL (requests go to `<URL>/embeddings`) and bearer key for the `openai_compatible` HTTP embedding provider; required when a configured space uses that provider, never logged                                  |
 | `EULE_BLOB_BACKEND`                                                                                                     | Blob storage backend: `s3` (stack-backed; default in `.env.example`) or `filesystem` (offline/tests; code default) ([ADR 0019](../adr/0019-s3-compatible-blob-storage.md))                                                   |
 | `EULE_BLOB_S3_ENDPOINT_URL`, `EULE_BLOB_S3_BUCKET`                                                                      | S3-compatible endpoint URL (http/https, no path) and bucket name (3–63 lowercase letters, digits, dots or hyphens); required when `EULE_BLOB_BACKEND=s3`                                                                     |
 | `EULE_BLOB_S3_REGION`, `EULE_BLOB_S3_ACCESS_KEY`, `EULE_BLOB_S3_SECRET_KEY`                                             | S3 region (default `us-east-1`) and credentials; credentials are required for `s3` and never logged                                                                                                                          |
@@ -39,20 +39,46 @@ cp .env.example .env
 | `EULE_INGEST_DOWNLOAD_TIMEOUT_SECONDS`                                                                                  | Per-request timeout for source metadata lookups and PDF downloads (default 30 seconds)                                                                                                                                       |
 | `EULE_INGEST_MAX_METADATA_BYTES`                                                                                        | Maximum metadata response size accepted from identifier APIs such as OpenAlex and arXiv (default 5 MiB)                                                                                                                      |
 | `EULE_CHUNK_TARGET_TOKENS`, `EULE_CHUNK_OVERLAP_TOKENS`                                                                 | Structure-aware section chunking: target whitespace tokens per chunk (default 500) and overlap tokens carried into the next chunk within the same section (default 75); overlap must be non-negative and smaller than target |
+| `EULE_EMBEDDING_TIMEOUT_SECONDS`, `EULE_EMBEDDING_MAX_RESPONSE_BYTES`                                                   | Per-request HTTP embedding timeout (default 60 seconds) and maximum accepted response size (default 20 MiB)                                                                                                                  |
+| `EULE_EMBEDDING_MAX_RETRIES`, `EULE_EMBEDDING_RETRY_BASE_DELAY_SECONDS`, `EULE_EMBEDDING_MAX_RETRY_DELAY_SECONDS`       | Bounded retries for embedding timeouts, transport errors, 429 rate limits and 5xx responses (default 3 retries, 1s base exponential backoff capped at 30s); `Retry-After` is honored up to the cap                           |
+| `EULE_EMBEDDING_BATCH_SIZE`                                                                                             | Maximum texts sent per provider embedding request (default 64)                                                                                                                                                               |
 | `EULE_RETRIEVAL_*`                                                                                                      | `top_k`, RRF `k` (default 60), per-source limits                                                                                                                                                                             |
 
 ## Embedding spaces
 
-`EULE_EMBEDDING_SPACES` is a JSON object that declares named vector spaces. Each entry needs a `provider`, `model`, `dims` and `modalities`. Space names must be valid Cypher identifier fragments because they become property and index names (`emb_<space>`, `vec_<label>_<space>`).
+`EULE_EMBEDDING_SPACES` is a JSON object that declares named vector spaces. Each entry needs `provider`, `model`, `dims` and `modalities`; `version` is optional and defaults to `"1"`. Unknown fields are rejected. Space names must match `[a-z][a-z0-9_]*` (at most 32 characters) because they become property and index names (`emb_<space>`, `vec_<label>_<space>`); dimensions must be integers between 1 and 4096 and modalities a non-empty, duplicate-free subset of `["text", "image"]`.
 
 ```json
 {
-    "text": { "provider": "...", "model": "...", "dims": 1024, "modalities": ["text"] },
-    "image": { "provider": "...", "model": "...", "dims": 1024, "modalities": ["text", "image"] }
+    "text": {
+        "provider": "openai_compatible",
+        "model": "<embedding-model>",
+        "version": "1",
+        "dims": 1024,
+        "modalities": ["text"]
+    },
+    "image": {
+        "provider": "<image-provider>",
+        "model": "<multimodal-model>",
+        "version": "1",
+        "dims": 1024,
+        "modalities": ["text", "image"]
+    }
 }
 ```
 
-The first set consists of `text` (text → text) and `image` (multimodal, text and images in one space). The `image` space is optional: without an image-capable provider, figures are indexed and searched through caption and OCR text only. Changing models means registering a new space (e.g. `text_v2`), creating its index, running the backfill job and switching queries — never changing dimensions in place.
+The registry is validated at startup. Schema setup reads it and provisions one cosine vector index per covered `(label, space)` pair: `vec_paper_<space>`, `vec_chunk_<space>`, `vec_note_<space>` and `vec_figure_<space>` for text-only spaces (`Paper`, `Chunk`, `Note`, `Figure` caption+OCR), and `vec_figure_<space>` for an image-capable space (the `Figure` crop image; text queries map into the same space). Existing vector indexes with conflicting names, labels, properties, similarity or dimensions are rejected at startup before any DDL; dimensions are never altered in place. Nodes record the producing model in `embedding_meta` as a compact JSON map `{space: "provider/model@version"}` alongside `emb_<space>`.
+
+The first real adapter is `openai_compatible`: it POSTs text batches to `<EULE_EMBEDDING_API_URL>/embeddings` with the space's configured `model` and the `EULE_EMBEDDING_API_KEY` bearer token. It supports text only (the API has no image input or document/query task parameter), so configuring an `image` modality space with it fails clearly instead of pretending text-only support is multimodal. Without an image-capable provider/adapter, figures are indexed through caption and OCR text only (ADR 0010 graceful degradation). Provider selection, model, version and dimensions stay in configuration; no model is hardcoded.
+
+The `image` space is optional. Adding a space is additive: register a new name (e.g. `text_v2` with a new model or dimensions), restart so schema setup creates its separate indexes, then backfill its vectors. Existing `emb_<other>` properties and vectors are not changed. Changing models means switching queries to the new space, then dropping the old space and property later — never changing dimensions in place. Backfill is idempotent and only embeds nodes whose vector is missing or whose `embedding_meta` names a different producing model for the space:
+
+```bash
+cd backend
+uv run python -m app.search.backfill
+```
+
+This enqueues the backfill job on the shared SQLite/Huey queue (at most one active backfill job at a time); run the worker to process it. Notes are also embedded best-effort after successful note writes, so a provider failure never rejects or rolls back the note and the backfill repairs the missing vector. Embedding calls are batched by the provider batch size and retried with bounded exponential backoff.
 
 ## Queue database and job runtime
 

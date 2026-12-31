@@ -204,3 +204,163 @@ def test_apply_schema_wraps_ddl_errors() -> None:
 
 def test_verify_schema_accepts_matching_objects() -> None:
     verify_schema(_full_schema_client())
+
+
+from app.search.registry import parse_embedding_spaces  # noqa: E402
+
+REGISTRY = parse_embedding_spaces(
+    {
+        "text": {
+            "provider": "fake",
+            "model": "text-model",
+            "version": "1",
+            "dims": 4,
+            "modalities": ["text"],
+        },
+        "image": {
+            "provider": "fake",
+            "model": "mm-model",
+            "version": "2",
+            "dims": 8,
+            "modalities": ["text", "image"],
+        },
+    }
+)
+
+
+def _vector_row(spec: Any) -> dict[str, Any]:
+    return {
+        "name": spec.name,
+        "type": "VECTOR",
+        "labelsOrTypes": [spec.label],
+        "properties": [spec.property],
+        "options": {
+            "indexConfig": {
+                "vector.dimensions": spec.dimensions,
+                "vector.similarity_function": spec.similarity_function,
+            }
+        },
+    }
+
+
+def test_vector_index_specs_cover_configured_spaces() -> None:
+    from app.graph.schema import vector_index_specs
+
+    specs = vector_index_specs(REGISTRY)
+    assert [(spec.name, spec.label, spec.property, spec.dimensions) for spec in specs] == [
+        ("vec_chunk_text", "Chunk", "emb_text", 4),
+        ("vec_figure_image", "Figure", "emb_image", 8),
+        ("vec_figure_text", "Figure", "emb_text", 4),
+        ("vec_note_text", "Note", "emb_text", 4),
+        ("vec_paper_text", "Paper", "emb_text", 4),
+    ]
+    for spec in specs:
+        assert "CREATE VECTOR INDEX " in spec.ddl
+        assert " IF NOT EXISTS " in spec.ddl
+        assert "OPTIONS {indexConfig:" in spec.ddl
+        assert f"`vector.dimensions`: {spec.dimensions}" in spec.ddl
+        assert "`vector.similarity_function`: 'cosine'" in spec.ddl
+        assert spec.name.replace("_", "").isalnum()
+        assert spec.label.replace("_", "").isalnum()
+    assert vector_index_specs(None) == ()
+
+
+def _full_schema_client_with_vectors(
+    registry: Any = REGISTRY,
+    *,
+    vector_rows: list[dict[str, Any]] | None = None,
+) -> FakeSchemaClient:
+    from app.graph.schema import vector_index_specs
+
+    if vector_rows is None:
+        vector_rows = [_vector_row(spec) for spec in vector_index_specs(registry)]
+
+    def on_schema(fake: FakeSchemaClient, statement: str) -> None:
+        _apply_schema_ddl(fake, statement)
+        for constraint in SCHEMA_CONSTRAINTS:
+            if fake.constraints and statement == constraint.ddl:
+                return
+        for spec in vector_index_specs(registry):
+            if statement == spec.ddl and not any(row["name"] == spec.name for row in fake.indexes):
+                fake.indexes.append(_vector_row(spec))
+
+    return FakeSchemaClient(
+        constraints=[_constraint_row(spec) for spec in SCHEMA_CONSTRAINTS],
+        indexes=[_index_row(spec) for spec in SCHEMA_FULLTEXT_INDEXES] + list(vector_rows),
+        on_execute_schema=on_schema,
+    )
+
+
+def test_apply_schema_creates_vector_indexes_for_registry() -> None:
+    from app.graph.schema import vector_index_specs
+
+    fake = _full_schema_client_with_vectors(vector_rows=[])
+
+    apply_schema(fake, REGISTRY)
+    verify_schema(fake, REGISTRY)
+    apply_schema(fake, REGISTRY)
+
+    expected_vector_ddls = [spec.ddl for spec in vector_index_specs(REGISTRY)]
+    assert [stmt for stmt in fake.schema_statements if "VECTOR INDEX" in stmt] == (
+        expected_vector_ddls * 2
+    )
+
+
+def test_apply_schema_rejects_existing_vector_index_with_conflicting_dimensions() -> None:
+    from app.graph.schema import vector_index_specs
+
+    specs = vector_index_specs(REGISTRY)
+    conflicting = _vector_row(specs[0])
+    conflicting["options"]["indexConfig"]["vector.dimensions"] = 99
+    other_rows = [_vector_row(spec) for spec in specs[1:]]
+    fake = FakeSchemaClient(
+        constraints=[_constraint_row(spec) for spec in SCHEMA_CONSTRAINTS],
+        indexes=[_index_row(spec) for spec in SCHEMA_FULLTEXT_INDEXES] + [conflicting, *other_rows],
+    )
+
+    with pytest.raises(SchemaError, match="vec_chunk_text") as exc_info:
+        apply_schema(fake, REGISTRY)
+
+    assert "dimensions 99 instead of 4" in str(exc_info.value)
+    assert fake.schema_statements == []
+    assert fake.writes == []
+
+
+def test_apply_schema_rejects_existing_vector_index_with_wrong_property_or_type() -> None:
+    from app.graph.schema import vector_index_specs
+
+    specs = vector_index_specs(REGISTRY)
+    wrong_property = _vector_row(specs[0])
+    wrong_property["properties"] = ["emb_other"]
+    other_rows = [_vector_row(spec) for spec in specs[1:]]
+    fake = FakeSchemaClient(
+        constraints=[_constraint_row(spec) for spec in SCHEMA_CONSTRAINTS],
+        indexes=[_index_row(spec) for spec in SCHEMA_FULLTEXT_INDEXES]
+        + [wrong_property, *other_rows],
+    )
+
+    with pytest.raises(SchemaError, match="vec_chunk_text"):
+        apply_schema(fake, REGISTRY)
+
+    wrong_type = _vector_row(specs[0])
+    wrong_type["type"] = "RANGE"
+    fake = FakeSchemaClient(
+        constraints=[_constraint_row(spec) for spec in SCHEMA_CONSTRAINTS],
+        indexes=[_index_row(spec) for spec in SCHEMA_FULLTEXT_INDEXES] + [wrong_type, *other_rows],
+    )
+    with pytest.raises(SchemaError, match="vec_chunk_text"):
+        apply_schema(fake, REGISTRY)
+
+
+def test_verify_schema_reports_missing_vector_index() -> None:
+    from app.graph.schema import vector_index_specs
+
+    specs = vector_index_specs(REGISTRY)
+    fake = FakeSchemaClient(
+        constraints=[_constraint_row(spec) for spec in SCHEMA_CONSTRAINTS],
+        indexes=[_index_row(spec) for spec in SCHEMA_FULLTEXT_INDEXES]
+        + [_vector_row(spec) for spec in specs[1:]],
+    )
+
+    with pytest.raises(SchemaError, match="vec_chunk_text.*missing"):
+        verify_schema(fake, REGISTRY)

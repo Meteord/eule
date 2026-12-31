@@ -663,3 +663,93 @@ def test_build_job_service_uses_configured_queue_path_and_retry_settings(
     retrying = service.execute_job(job.id, fail)
     assert retrying is not None
     assert retrying.next_attempt_at == (clock() + timedelta(seconds=3)).isoformat()
+
+
+def test_enqueue_embedding_backfill_is_exclusive_and_uses_queue(tmp_path: Path) -> None:
+    clock = FakeClock()
+    scheduler = FakeScheduler()
+    service = _make_service(tmp_path / "queue.db", scheduler=scheduler, clock=clock)
+
+    first = service.enqueue_embedding_backfill()
+    second = service.enqueue_embedding_backfill()
+
+    assert first.created is True
+    assert second.created is False
+    assert second.job.id == first.job.id
+    job = first.job
+    assert job.kind == "embedding_backfill"
+    assert job.paper_id == "embedding-backfill"
+    assert job.stage == "embed"
+    assert job.state == "queued"
+    assert scheduler.calls == [(job.id, None)]
+    assert service.get_job(job.id) == job
+
+
+def test_recovery_preserves_backfill_stage_after_orphan(tmp_path: Path) -> None:
+    clock = FakeClock()
+    scheduler = FakeScheduler()
+    service = _make_service(
+        tmp_path / "queue.db",
+        scheduler=scheduler,
+        clock=clock,
+        max_attempts=2,
+    )
+    job = service.enqueue_embedding_backfill().job
+    running = service.store.start_attempt(job.id, now=clock())
+    assert running is not None
+    assert running.kind == "embedding_backfill"
+    scheduler.calls.clear()
+    clock.advance(400)
+
+    report = service.recover_active_jobs(now=clock(), orphan_age_seconds=300)
+
+    assert len(report.requeued) == 1
+    requeued = report.requeued[0]
+    assert requeued.kind == "embedding_backfill"
+    assert requeued.stage == "embed"
+    assert requeued.state == "queued"
+    assert scheduler.calls == [(job.id, None)]
+
+
+def test_huey_task_dispatches_embedding_backfill_job_to_backfill_handler(
+    tmp_path: Path,
+) -> None:
+    from app.workers import huey as huey_module
+
+    queue_path = tmp_path / "queue.db"
+    ingestion_calls: list[str] = []
+    backfill_calls: list[str] = []
+
+    def ingestion_handler(job: JobRecord) -> None:
+        ingestion_calls.append(job.id)
+
+    def backfill_handler(job: JobRecord) -> None:
+        backfill_calls.append(job.id)
+
+    producer = huey_module.create_huey(queue_path)
+    producer_task = huey_module.register_tasks(producer)
+    clock = FakeClock()
+    service = JobService(
+        JobStore(queue_path),
+        huey_module.HueyJobScheduler(producer_task),
+        clock=clock,
+    )
+    job = service.enqueue_embedding_backfill().job
+
+    consumer = huey_module.create_huey(queue_path)
+    huey_module.register_tasks(
+        consumer,
+        service_provider=lambda: service,
+        handler_provider=lambda: ingestion_handler,
+        backfill_handler_provider=lambda: backfill_handler,
+    )
+    raw_tasks = consumer.storage.enqueued_items()
+    task = consumer.deserialize_task(raw_tasks[0])
+    consumer.execute(task)
+
+    assert backfill_calls == [job.id]
+    assert ingestion_calls == []
+    finished = service.get_job(job.id)
+    assert finished is not None
+    assert finished.state == "succeeded"
+    assert finished.kind == "embedding_backfill"

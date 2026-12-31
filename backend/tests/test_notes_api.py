@@ -17,6 +17,10 @@ from app.graph.notes import (
 )
 from app.graph.schema import LOCAL_USER_ID
 from app.main import create_app
+from app.search.provider import EmbeddingProviders, EmbeddingTransientError, TextInput
+from app.search.registry import parse_embedding_spaces
+from app.search.service import EmbeddingService
+from tests.embedding_fakes import FakeEmbeddingProvider, FakeVectorStore
 from tests.fakes import (
     FakeNeo4jClient,
     FakeNotesRepository,
@@ -31,19 +35,54 @@ NOTE_ID = "44444444-4444-4444-4444-444444444444"
 TARGET_ID = "55555555-5555-5555-5555-555555555555"
 
 
-def _app(repository: FakeNotesRepository, *, user_id: str | None = None) -> FastAPI:
+def _app(
+    repository: FakeNotesRepository,
+    *,
+    user_id: str | None = None,
+    embedding_service: EmbeddingService | None = None,
+) -> FastAPI:
     app = create_app(
         neo4j_client=FakeNeo4jClient(),
         schema_bootstrap=noop_schema_bootstrap,
         notes_repository=repository,
+        embedding_service=embedding_service,
     )
     if user_id is not None:
         app.dependency_overrides[get_current_user_id] = lambda: user_id
     return app
 
 
-def _client(repository: FakeNotesRepository, *, user_id: str | None = None) -> TestClient:
-    return TestClient(_app(repository, user_id=user_id), raise_server_exceptions=False)
+def _client(
+    repository: FakeNotesRepository,
+    *,
+    user_id: str | None = None,
+    embedding_service: EmbeddingService | None = None,
+) -> TestClient:
+    return TestClient(
+        _app(repository, user_id=user_id, embedding_service=embedding_service),
+        raise_server_exceptions=False,
+    )
+
+
+def _embedding_service(
+    provider: FakeEmbeddingProvider,
+) -> EmbeddingService:
+    registry = parse_embedding_spaces(
+        {
+            "text": {
+                "provider": "fake",
+                "model": "note-model",
+                "version": "1",
+                "dims": 4,
+                "modalities": ["text"],
+            }
+        }
+    )
+    return EmbeddingService(
+        registry=registry,
+        providers=EmbeddingProviders({"fake": provider}),
+        store=FakeVectorStore(),
+    )
 
 
 def _create_payload(
@@ -616,3 +655,53 @@ def test_openapi_documents_note_routes_and_parent_query_shape() -> None:
 
     delete_operation = schema["paths"]["/api/v1/notes/{note_id}"]["delete"]
     assert "409" in delete_operation["responses"]
+
+
+def test_create_and_update_note_embed_best_effort_with_title_and_body() -> None:
+    repository = FakeNotesRepository()
+    provider = FakeEmbeddingProvider()
+    embedding_service = _embedding_service(provider)
+
+    with _client(repository, embedding_service=embedding_service) as client:
+        created = client.post("/api/v1/notes", json=_create_payload())
+        note_id = created.json()["id"]
+        updated = client.patch(
+            f"/api/v1/notes/{note_id}",
+            json={"title": "Updated title", "body": "Updated body"},
+        )
+
+    assert created.status_code == 201
+    assert updated.status_code == 200
+    assert len(provider.calls) == 2
+    first_input = provider.calls[0].inputs[0]
+    second_input = provider.calls[1].inputs[0]
+    assert isinstance(first_input, TextInput)
+    assert isinstance(second_input, TextInput)
+    assert first_input.text == "Claim title\n\n**Markdown** body"
+    assert second_input.text == "Updated title\n\nUpdated body"
+    assert note_id in repository.notes
+
+
+def test_note_embedding_failure_never_rejects_or_loses_note(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repository = FakeNotesRepository()
+    provider = FakeEmbeddingProvider(errors=[EmbeddingTransientError("provider down")])
+    embedding_service = _embedding_service(provider)
+
+    with _client(repository, embedding_service=embedding_service) as client:
+        created = client.post("/api/v1/notes", json=_create_payload())
+        note_id = created.json()["id"]
+
+    assert created.status_code == 201
+    assert created.json()["id"] in repository.notes
+    assert repository.notes[note_id].title == "Claim title"
+    assert "embedding" in caplog.text.lower()
+
+    provider.fail_with(EmbeddingTransientError("still down"))
+    with _client(repository, embedding_service=embedding_service) as client:
+        updated = client.patch(f"/api/v1/notes/{note_id}", json={"body": "New body"})
+
+    assert updated.status_code == 200
+    assert updated.json()["body"] == "New body"
+    assert repository.notes[note_id].body == "New body"
