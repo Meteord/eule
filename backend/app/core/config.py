@@ -32,6 +32,24 @@ class Settings(BaseSettings):
     neo4j_uri: str = Field(default="bolt://localhost:7687")
     neo4j_user: str = Field(default="neo4j")
     neo4j_password: SecretStr
+    blob_dir: Path = Field(default=REPO_ROOT / "var" / "blobs")
+
+    @field_validator("blob_dir", mode="before")
+    @classmethod
+    def _validate_blob_dir(cls, value: object) -> Path:
+        if isinstance(value, Path):
+            raw = str(value)
+        elif isinstance(value, str):
+            raw = value
+        else:
+            raise ValueError("must be a filesystem path")
+        raw = raw.strip()
+        if not raw:
+            raise ValueError("must not be empty")
+        path = Path(raw).expanduser()
+        if not path.is_absolute():
+            path = REPO_ROOT / path
+        return path.resolve()
 
     @field_validator("neo4j_uri")
     @classmethod

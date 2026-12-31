@@ -67,7 +67,7 @@ pnpm dev
 
 Local storage on the host:
 
-- `EULE_BLOB_DIR` (default `./var/blobs`) — PDFs and figure crops, content-addressed by SHA-256
+- `EULE_BLOB_DIR` (default `var/blobs` relative to the repository root) — PDFs and figure crops, content-addressed by SHA-256
 - `EULE_QUEUE_DB_PATH` (default `./var/queue.db`) — SQLite job queue, not a system of record
 
 ## Troubleshooting

@@ -24,7 +24,7 @@ cp .env.example .env
 | `EULE_MISTRAL_API_KEY`, `EULE_MISTRAL_OCR_MODEL`           | Mistral OCR fallback for scanned or hard PDFs ([ADR 0008](../adr/0008-pdf-extraction-pipeline.md))                                                 |
 | `EULE_EMBEDDING_SPACES`                                    | JSON registry of embedding spaces: name → `{provider, model, dims, modalities}` ([ADR 0009](../adr/0009-embedding-spaces-and-hybrid-retrieval.md)) |
 | Provider-specific keys                                     | e.g. `EULE_VOYAGE_API_KEY`, `EULE_OPENAI_API_KEY` — whichever providers the registry names                                                         |
-| `EULE_BLOB_DIR`, `EULE_QUEUE_DB_PATH`                      | Local storage paths: blob directory (PDFs, figure crops) and SQLite queue file                                                                     |
+| `EULE_BLOB_DIR`, `EULE_QUEUE_DB_PATH`                      | Local storage paths: blob directory (default `var/blobs`; relative paths resolve against the repository root) and SQLite queue file                |
 | `EULE_INGEST_*`                                            | Quality-gate thresholds and chunk size/overlap defaults                                                                                            |
 | `EULE_RETRIEVAL_*`                                         | `top_k`, RRF `k` (default 60), per-source limits                                                                                                   |
 
@@ -40,3 +40,9 @@ cp .env.example .env
 ```
 
 The first set consists of `text` (text → text) and `image` (multimodal, text and images in one space). The `image` space is optional: without an image-capable provider, figures are indexed and searched through caption and OCR text only. Changing models means registering a new space (e.g. `text_v2`), creating its index, running the backfill job and switching queries — never changing dimensions in place.
+
+## Blob storage
+
+`EULE_BLOB_DIR` is the root directory for PDFs and extracted figure crops ([ADR 0011](../adr/0011-blob-storage.md)). The default is `var/blobs` under the repository root; relative values (including `./var/blobs` in `.env.example`) resolve against the repository root, so the API and worker use the same location regardless of working directory. `~` is expanded; blank values are rejected.
+
+The storage module (`backend/app/storage/`) implements the `BlobStore` interface and owns the directory layout. Callers work only with content keys — the lowercase SHA-256 hex digest of the bytes — and never construct filesystem paths. Files are sharded by key prefix under the root, written through a temporary file and atomically renamed, and verified against their key when read; missing and corrupt blobs raise typed errors. Blobs are immutable and deduplicated: storing identical bytes returns the same key and keeps one file. To switch directories, copy the existing directory to the new location first; changing `EULE_BLOB_DIR` only changes the root the store reads and writes.

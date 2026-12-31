@@ -55,17 +55,18 @@ flowchart LR
     worker --> embed
 ```
 
-| Component          | Location                                      | Responsibility                                                                                                           |
-| ------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `api`              | `backend/app/api/`                            | REST API. Reads and writes Neo4j, enqueues ingestion jobs, embeds queries and notes.                                     |
-| `worker`           | `backend/app/workers/`, `backend/app/ingest/` | Runs ingestion and embedding jobs: resolve, fetch, parse, structure, embed. Same code base as the API, separate process. |
-| `web`              | `frontend/`                                   | Vue 3 SPA (Vuetify 3), served by the Vite dev server in development.                                                     |
-| `neo4j`            | `infra/compose.yaml`                          | The only knowledge store, including full-text and vector indexes.                                                        |
-| `sqlite`           | file on a local path (config)                 | Job queue only (Huey). Not a system of record.                                                                           |
-| `blobs`            | directory on a local path (config)            | PDFs and extracted figure images, content-addressed by SHA-256.                                                          |
-| `grobid`           | `infra/compose.yaml`                          | Scholarly PDF → TEI XML: header, sections, references, figure captions.                                                  |
-| Mistral OCR        | external API                                  | Fallback text extraction for scanned or hard PDFs.                                                                       |
-| Embedding provider | external API                                  | Embeddings for all registered spaces. Provider chosen at implementation time.                                            |
+| Component          | Location                                      | Responsibility                                                                                                                                              |
+| ------------------ | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api`              | `backend/app/api/`                            | REST API. Reads and writes Neo4j, enqueues ingestion jobs, embeds queries and notes.                                                                        |
+| `worker`           | `backend/app/workers/`, `backend/app/ingest/` | Runs ingestion and embedding jobs: resolve, fetch, parse, structure, embed. Same code base as the API, separate process.                                    |
+| `storage`          | `backend/app/storage/`                        | `BlobStore` interface and filesystem implementation: SHA-256 content keys, streaming I/O, atomic writes, typed missing/corrupt errors. Paths stay internal. |
+| `web`              | `frontend/`                                   | Vue 3 SPA (Vuetify 3), served by the Vite dev server in development.                                                                                        |
+| `neo4j`            | `infra/compose.yaml`                          | The only knowledge store, including full-text and vector indexes.                                                                                           |
+| `sqlite`           | file on a local path (config)                 | Job queue only (Huey). Not a system of record.                                                                                                              |
+| `blobs`            | directory on a local path (config)            | PDFs and extracted figure images, content-addressed by SHA-256.                                                                                             |
+| `grobid`           | `infra/compose.yaml`                          | Scholarly PDF → TEI XML: header, sections, references, figure captions.                                                                                     |
+| Mistral OCR        | external API                                  | Fallback text extraction for scanned or hard PDFs.                                                                                                          |
+| Embedding provider | external API                                  | Embeddings for all registered spaces. Provider chosen at implementation time.                                                                               |
 
 Local development ports: SPA `5173` (proxies `/api` to `8000`), API `8000`, Neo4j `7687` (bolt) / `7474` (browser), GROBID `8070`. Container ports are bound to `127.0.0.1` only; the API is unauthenticated and must stay local (ADR 0006, ADR 0014).
 
@@ -274,7 +275,7 @@ Prerequisites: Podman with a compose provider (`podman compose`, or `podman-comp
 - `infra/compose.yaml` runs `neo4j` (5 community, named volume) and `grobid`; ports bind to `127.0.0.1`. On SELinux hosts, extra bind mounts need `:Z` relabeling.
 - Configuration is environment-based with the `EULE_` prefix, loaded from a root `.env` file (see `.env.example`); secrets are never committed: Neo4j password, `EULE_MISTRAL_API_KEY`, embedding provider key. Compose reads the same root `.env` via `--env-file`.
 - Development runs on the host: API (`uv run fastapi dev`), worker (`uv run huey_consumer ...`), frontend (`pnpm dev`).
-- Storage: Neo4j data volume, blob directory (`EULE_BLOB_DIR`), SQLite queue file (`EULE_QUEUE_DB_PATH`, not backed up).
+- Storage: Neo4j data volume, blob directory (`EULE_BLOB_DIR`, default `var/blobs` relative to the repository root), SQLite queue file (`EULE_QUEUE_DB_PATH`, not backed up). Blobs are content-addressed by SHA-256 and sharded on disk behind the storage module; writes stream to a temporary file and rename atomically, and readers stream without loading the file into memory.
 - Backups: `neo4j-admin database dump` through the compose service plus a copy of the blob directory.
 
 Future (out of scope now): `Containerfile`s for API and worker, Caddy for TLS and same-origin serving, S3-compatible blob storage behind the storage interface, managed Neo4j, authentication; any OCI runtime works (ADR 0014).
