@@ -8,9 +8,10 @@ come from the fixed property tuples below.
 from __future__ import annotations
 
 import builtins
+import json
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, cast
@@ -33,6 +34,7 @@ PAPER_STATUSES: tuple[PaperStatus, ...] = (
 )
 EDITABLE_FIELDS: tuple[EditableField, ...] = ("title", "venue", "year", "abstract")
 IDENTIFIER_FIELDS = ("doi", "arxiv_id", "openalex_id", "zotero_key")
+REFERENCE_KEY_EXTERNAL_ID = "citation_reference_key"
 
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
@@ -126,6 +128,21 @@ class PaperUpsertInput:
     external_ids: Mapping[str, Any] | None = None
     status: PaperStatus | None = None
     source: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PaperStubInput:
+    """Metadata for a stub paper created from an unresolved parsed reference."""
+
+    title: str | None = None
+    venue: str | None = None
+    year: int | None = None
+    doi: str | None = None
+    arxiv_id: str | None = None
+    openalex_id: str | None = None
+    authors: tuple[str, ...] = ()
+    external_ids: Mapping[str, Any] | None = None
+    reference_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,6 +263,38 @@ def _clean_text(value: str | None) -> str | None:
     return cleaned or None
 
 
+def encode_external_ids(value: Mapping[str, Any]) -> str:
+    """Serialize the ``external_ids`` map for Neo4j scalar properties.
+
+    Neo4j 5 does not support map-valued node properties, so the documented
+    ``external_ids`` map is stored as a compact JSON string and decoded by the
+    repository boundary.
+    """
+
+    return json.dumps(
+        {str(key): item for key, item in value.items()},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def parse_external_ids(raw: Any) -> dict[str, Any]:
+    if raw is None:
+        return {}
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, str):
+        if not raw.strip():
+            return {}
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return {}
+        if isinstance(parsed, dict):
+            return {str(key): value for key, value in parsed.items()}
+    return {}
+
+
 def _clean_year(value: int | None) -> int | None:
     if value is None:
         return None
@@ -311,7 +360,7 @@ def _record_from_node(node: Mapping[str, Any]) -> PaperRecord:
         arxiv_id=_optional_text(node.get("arxiv_id")),
         openalex_id=_optional_text(node.get("openalex_id")),
         zotero_key=_optional_text(node.get("zotero_key")),
-        external_ids=dict(node.get("external_ids") or {}),
+        external_ids=parse_external_ids(node.get("external_ids")),
         status=_optional_status(node.get("status")),
         source=_optional_text(node.get("source")),
         pdf_blob=_optional_text(node.get("pdf_blob")),
@@ -342,6 +391,97 @@ def _normalize_upsert_input(data: PaperUpsertInput) -> PaperUpsertInput:
         status=data.status,
         source=_clean_text(data.source),
     )
+
+
+def _normalize_stub_authors(authors: Any) -> tuple[str, ...]:
+    if isinstance(authors, (str, bytes)) or not isinstance(authors, Sequence):
+        raise ValueError("authors must be a sequence of strings")
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for author in authors:
+        if not isinstance(author, str):
+            raise ValueError("authors must be a sequence of strings")
+        name = " ".join(author.split())
+        if not name:
+            continue
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append(name)
+    return tuple(normalized)
+
+
+def normalize_paper_stub_input(data: PaperStubInput) -> PaperStubInput:
+    """Validate and normalize metadata for a citation stub paper."""
+
+    if not isinstance(data, PaperStubInput):
+        raise ValueError("stub must be a PaperStubInput")
+    external_ids: dict[str, Any] | None = None
+    if data.external_ids is not None:
+        if not isinstance(data.external_ids, Mapping):
+            raise ValueError("external_ids must be a mapping")
+        external_ids = {str(key): value for key, value in data.external_ids.items()}
+    return PaperStubInput(
+        title=_clean_text(data.title),
+        venue=_clean_text(data.venue),
+        year=_clean_year(data.year),
+        doi=normalize_doi(data.doi),
+        arxiv_id=normalize_arxiv_id(data.arxiv_id),
+        openalex_id=normalize_openalex_id(data.openalex_id),
+        authors=_normalize_stub_authors(data.authors),
+        external_ids=external_ids,
+        reference_key=_clean_text(data.reference_key),
+    )
+
+
+def create_paper_stub(tx: GraphTransaction, paper_id: str, data: PaperStubInput) -> PaperRecord:
+    """Create one stub ``Paper`` node (and its reference authors) in ``tx``."""
+
+    normalized_id = _clean_text(paper_id)
+    if normalized_id is None:
+        raise ValueError("paper_id must not be blank")
+    normalized = normalize_paper_stub_input(data)
+    now = _now()
+    properties: dict[str, Any] = {
+        "id": normalized_id,
+        "manual_fields": [],
+        "status": "stub",
+        "created_at": now,
+        "updated_at": now,
+    }
+    for field_name in ("title", "venue", "year"):
+        value = getattr(normalized, field_name)
+        if value is not None:
+            properties[field_name] = value
+            properties[f"auto_{field_name}"] = value
+    for identifier in ("doi", "arxiv_id", "openalex_id"):
+        value = getattr(normalized, identifier)
+        if value is not None:
+            properties[identifier] = value
+    external_ids = dict(normalized.external_ids or {})
+    if normalized.reference_key is not None:
+        external_ids[REFERENCE_KEY_EXTERNAL_ID] = normalized.reference_key
+    if external_ids:
+        properties["external_ids"] = encode_external_ids(external_ids)
+
+    rows = tx.run(
+        "CREATE (p:Paper) SET p = $properties RETURN p {.*} AS paper",
+        {"properties": properties},
+    )
+    if normalized.authors:
+        author_payload = [
+            {"id": str(uuid.uuid4()), "name": name, "position": position}
+            for position, name in enumerate(normalized.authors)
+        ]
+        tx.run(
+            "MATCH (p:Paper {id: $paper_id}) "
+            "UNWIND $authors AS author "
+            "CREATE (a:Author {id: author.id, name: author.name}) "
+            "CREATE (a)-[:AUTHORED {position: author.position}]->(p)",
+            {"paper_id": normalized_id, "authors": author_payload},
+        )
+    return _record_from_node(rows[0]["paper"])
 
 
 def _validate_manual_value(field_name: EditableField, value: Any) -> Any:
@@ -441,6 +581,88 @@ class PapersRepository:
                     raise
         raise AssertionError("unreachable")
 
+    def find_references(
+        self, references: Sequence[PaperStubInput]
+    ) -> tuple[PaperRecord | None, ...]:
+        """Look up papers for parsed references by identifier or reference key.
+
+        Identifier lookup follows the identity priority and raises
+        :class:`PaperConflictError` when a reference points at two different
+        existing papers. Exact matches only; there is no title/author fuzzy
+        matching. A missing reference returns ``None`` so the caller can plan
+        a stub in the structure transaction.
+        """
+
+        normalized = tuple(normalize_paper_stub_input(reference) for reference in references)
+        if not normalized:
+            return ()
+
+        def work(tx: GraphTransaction) -> tuple[PaperRecord | None, ...]:
+            identifier_matches = [
+                self._find_identifier_match_in_tx(tx, reference) for reference in normalized
+            ]
+            pending_keys = {
+                reference.reference_key
+                for reference, found in zip(normalized, identifier_matches, strict=True)
+                if found is None and reference.reference_key is not None
+            }
+            key_matches = self._find_reference_keys_in_tx(
+                tx, {key for key in pending_keys if key is not None}
+            )
+            results: list[PaperRecord | None] = []
+            for reference, found in zip(normalized, identifier_matches, strict=True):
+                if found is not None:
+                    results.append(found)
+                elif reference.reference_key is not None:
+                    results.append(key_matches.get(reference.reference_key))
+                else:
+                    results.append(None)
+            return tuple(results)
+
+        return self._client.run_read(work)
+
+    @staticmethod
+    def _find_identifier_match_in_tx(
+        tx: GraphTransaction, data: PaperStubInput
+    ) -> PaperRecord | None:
+        matches: dict[str, dict[str, Any]] = {}
+        conflicts: dict[str, str] = {}
+        for identifier in IDENTIFIER_FIELDS:
+            value = getattr(data, identifier, None)
+            if value is None:
+                continue
+            rows = tx.run(_LOOKUP_QUERIES[identifier], {"value": value})
+            for row in rows:
+                paper = dict(row["paper"])
+                owner_id = str(paper["id"])
+                matches[owner_id] = paper
+                conflicts[f"{identifier}={value}"] = owner_id
+        if len(matches) > 1:
+            raise PaperConflictError(conflicts)
+        if matches:
+            return _record_from_node(next(iter(matches.values())))
+        return None
+
+    @staticmethod
+    def _find_reference_keys_in_tx(tx: GraphTransaction, keys: set[str]) -> dict[str, PaperRecord]:
+        if not keys:
+            return {}
+        key_field = json.dumps(REFERENCE_KEY_EXTERNAL_ID)
+        needles = [key_field + ":" + json.dumps(key) for key in sorted(keys)]
+        rows = tx.run(
+            "MATCH (p:Paper) WHERE p.external_ids IS NOT NULL "
+            "AND any(needle IN $needles WHERE p.external_ids CONTAINS needle) "
+            "RETURN p {.*} AS paper ORDER BY p.created_at ASC, p.id ASC",
+            {"needles": needles},
+        )
+        found: dict[str, PaperRecord] = {}
+        for row in rows:
+            record = _record_from_node(row["paper"])
+            key = record.external_ids.get(REFERENCE_KEY_EXTERNAL_ID)
+            if isinstance(key, str) and key in keys:
+                found.setdefault(key, record)
+        return found
+
     def _upsert_in_transaction(
         self, tx: GraphTransaction, data: PaperUpsertInput
     ) -> PaperUpsertResult:
@@ -486,7 +708,7 @@ class PapersRepository:
             if value is not None:
                 properties[identifier] = value
         if data.external_ids:
-            properties["external_ids"] = dict(data.external_ids)
+            properties["external_ids"] = encode_external_ids(data.external_ids)
         if data.source is not None:
             properties["source"] = data.source
 
@@ -528,14 +750,14 @@ class PapersRepository:
             updates["source"] = data.source
 
         if data.external_ids:
-            existing_external_ids = dict(existing.get("external_ids") or {})
+            existing_external_ids = parse_external_ids(existing.get("external_ids"))
             changed = False
             for key, value in data.external_ids.items():
                 if key not in existing_external_ids and _is_present(value):
                     existing_external_ids[key] = value
                     changed = True
             if changed:
-                updates["external_ids"] = existing_external_ids
+                updates["external_ids"] = encode_external_ids(existing_external_ids)
 
         updates["updated_at"] = _now()
         rows = tx.run(

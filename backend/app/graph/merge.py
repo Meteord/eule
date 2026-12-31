@@ -51,10 +51,12 @@ from app.graph.papers import (
     PAPER_STATUSES,
     EditableField,
     _parse_manual_fields,
+    encode_external_ids,
     normalize_arxiv_id,
     normalize_doi,
     normalize_openalex_id,
     normalize_zotero_key,
+    parse_external_ids,
 )
 from app.graph.structure import DETACHED_SNAPSHOT_MAX_LENGTH
 
@@ -527,10 +529,8 @@ def plan_metadata_merge(stub: Mapping[str, Any], target: Mapping[str, Any]) -> M
             updates[identifier] = stub_value
             identifiers_filled.append(identifier)
 
-    raw_stub_external = stub.get("external_ids")
-    raw_target_external = target.get("external_ids")
-    stub_external = dict(raw_stub_external) if isinstance(raw_stub_external, Mapping) else {}
-    target_external = dict(raw_target_external) if isinstance(raw_target_external, Mapping) else {}
+    stub_external = parse_external_ids(stub.get("external_ids"))
+    target_external = parse_external_ids(target.get("external_ids"))
     merged_external = dict(target_external)
     external_ids_filled: list[str] = []
     for raw_key in sorted(stub_external, key=str):
@@ -1299,6 +1299,9 @@ class PaperMergeRepository:
                 {"stub_id": stub_id},
             )
         metadata_updates = {**metadata_plan.updates, "updated_at": _now()}
+        external_ids_update = metadata_updates.get("external_ids")
+        if isinstance(external_ids_update, Mapping):
+            metadata_updates["external_ids"] = encode_external_ids(external_ids_update)
         tx.run(
             "MATCH (p:Paper {id: $target_id}) SET p += $updates",
             {"target_id": target_id, "updates": metadata_updates},

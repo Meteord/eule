@@ -21,7 +21,12 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol, cast
 
 from app.graph.driver import GraphClient, GraphTransaction
-from app.graph.papers import normalize_openalex_id
+from app.graph.papers import (
+    PaperStubInput,
+    create_paper_stub,
+    normalize_openalex_id,
+    normalize_paper_stub_input,
+)
 
 SectionKind = Literal[
     "abstract",
@@ -152,10 +157,16 @@ class FigureInput:
 
 @dataclass(frozen=True, slots=True)
 class CitationInput:
-    """A parsed citation reference to an existing paper (one edge per paper pair)."""
+    """A parsed citation reference to an existing paper or a planned stub.
+
+    ``stub`` is set only for unresolved references: the structure transaction
+    creates the stub ``Paper`` with ``paper_id`` if it does not exist yet, so a
+    failed structure write leaves no stub or citation edge behind.
+    """
 
     paper_id: str
     context: str | None = None
+    stub: PaperStubInput | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -425,16 +436,31 @@ def _normalize_figure(figure: FigureInput, index: int) -> FigureInput:
     )
 
 
+def _normalize_citation_stub(stub: Any, index: int) -> PaperStubInput | None:
+    if stub is None:
+        return None
+    if not isinstance(stub, PaperStubInput):
+        raise StructureValidationError(
+            f"citations[{index}].stub must be a PaperStubInput",
+            {"field": f"citations[{index}].stub"},
+        )
+    try:
+        return normalize_paper_stub_input(stub)
+    except ValueError as exc:
+        raise StructureValidationError(str(exc), {"field": f"citations[{index}].stub"}) from exc
+
+
 def _normalize_citations(citations: Sequence[CitationInput]) -> tuple[CitationInput, ...]:
     normalized: list[CitationInput] = []
     seen: set[str] = set()
     for index, citation in enumerate(citations):
         paper_id = _require_text(citation.paper_id, f"citations[{index}].paper_id")
         context = _clean_optional_text(citation.context, f"citations[{index}].context")
+        stub = _normalize_citation_stub(citation.stub, index)
         if paper_id in seen:
             continue
         seen.add(paper_id)
-        normalized.append(CitationInput(paper_id=paper_id, context=context))
+        normalized.append(CitationInput(paper_id=paper_id, context=context, stub=stub))
     return tuple(normalized)
 
 
@@ -832,25 +858,36 @@ class PaperStructureRepository:
         structure: PaperStructure,
     ) -> None:
         _require_paper(tx, paper_id, "paper")
-        self._require_cited_papers(tx, structure.citations)
+        missing_stubs = self._require_cited_papers(tx, structure.citations)
         self._replace_authors(tx, paper_id, structure.authors)
         self._replace_sections(tx, paper_id, structure.sections)
         self._replace_figures(tx, paper_id, structure.figures)
+        for citation in missing_stubs:
+            assert citation.stub is not None
+            create_paper_stub(tx, citation.paper_id, citation.stub)
         self._replace_citations(tx, paper_id, structure.citations)
 
     @staticmethod
-    def _require_cited_papers(tx: GraphTransaction, citations: Sequence[CitationInput]) -> None:
+    def _require_cited_papers(
+        tx: GraphTransaction, citations: Sequence[CitationInput]
+    ) -> list[CitationInput]:
         target_ids = [citation.paper_id for citation in citations]
         if not target_ids:
-            return
+            return []
         rows = tx.run(
             "MATCH (p:Paper) WHERE p.id IN $ids RETURN collect(DISTINCT p.id) AS found",
             {"ids": target_ids},
         )
         found = {str(item) for item in (rows[0]["found"] or [])} if rows else set()
-        missing = [target_id for target_id in target_ids if target_id not in found]
-        if missing:
-            raise StructureTargetNotFoundError("citation", missing[0], missing_ids=missing)
+        missing = [citation for citation in citations if citation.paper_id not in found]
+        missing_without_stub = [citation.paper_id for citation in missing if citation.stub is None]
+        if missing_without_stub:
+            raise StructureTargetNotFoundError(
+                "citation",
+                missing_without_stub[0],
+                missing_ids=missing_without_stub,
+            )
+        return missing
 
     def _replace_authors(
         self, tx: GraphTransaction, paper_id: str, authors: Sequence[AuthorInput]
