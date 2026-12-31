@@ -1,0 +1,107 @@
+# AGENTS.md
+
+Eule is a research knowledge base for one or two researchers. Papers and metadata live in a Neo4j knowledge graph; PDFs are parsed into sections, chunks, figures and citation edges (GROBID, with Mistral OCR fallback); researchers add notes, annotations, categories and ratings; retrieval is hybrid full-text + vector search over text and figure embeddings.
+
+**Read first:** `docs/architecture.md` (overview, data model, ingestion and retrieval flows) and the ADRs in `docs/adr/` relevant to your change. Decisions live there, not in this file. This file covers how to work in the repo.
+
+## Repository layout
+
+Current (foundation):
+
+```
+docs/architecture.md     living architecture document
+docs/adr/                ADRs (index: docs/adr/README.md)
+infra/compose.yaml       Podman compose stack: neo4j + grobid
+.env.example             documented environment variables (copy to .env)
+AGENTS.md, README.md, LICENSE
+```
+
+Scaffolded next (commands below assume these directories exist):
+
+```
+backend/                 uv project: FastAPI app, worker, tests, evals
+  app/api/               routers and request/response schemas
+  app/core/              settings (env), security
+  app/graph/             Neo4j driver, repositories, schema/index setup — all Cypher
+  app/ingest/            source adapters and pipeline stages
+  app/search/            embedding spaces, providers, retrieval, fusion
+  app/workers/           queue consumer / job definitions
+  tests/
+  evals/                 retrieval evaluation queries and runner
+frontend/                Vue 3 + Vite + TypeScript SPA (Vuetify 3)
+  src/pages/ src/features/ src/api/ src/router/
+```
+
+## Commands
+
+**Containers — Podman only.** Never use `docker` / `docker compose` in commands, scripts or docs. Run from the repository root:
+
+```bash
+podman compose --env-file .env -f infra/compose.yaml up -d
+podman compose --env-file .env -f infra/compose.yaml ps
+podman compose --env-file .env -f infra/compose.yaml logs -f neo4j grobid
+podman compose --env-file .env -f infra/compose.yaml down
+```
+
+(If `podman compose` is not available, `podman-compose` works; if the compose provider ignores `--env-file`, export the variables from `.env` first.)
+
+**Backend** (once `backend/` exists):
+
+```bash
+cd backend
+uv sync                          # install/refresh env from uv.lock
+uv add <package>                 # runtime dependency — never pip install
+uv add --dev <package>
+uv run fastapi dev app/main.py   # API on :8000
+uv run huey_consumer app.workers.huey -w 2   # worker (module path per scaffolding)
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+```
+
+**Frontend** (once `frontend/` exists):
+
+```bash
+cd frontend
+pnpm install
+pnpm dev        # Vite on :5173, proxies /api to :8000
+pnpm build
+pnpm test
+pnpm lint
+```
+
+Local ports: SPA 5173, API 8000, Neo4j 7687 bolt / 7474 browser, GROBID 8070.
+
+## Conventions
+
+- **Python / uv:** Python 3.12+, FastAPI, pydantic v2, ruff, pytest. `uv` is the only Python package manager; no pip, poetry, requirements.txt.
+- **Configuration:** environment variables prefixed `EULE_`, loaded in `backend/app/core/config.py` via pydantic-settings. Add new variables to `.env.example`. Never commit `.env` or API keys.
+- **Cypher:** all Cypher lives in `backend/app/graph/` or `backend/app/search/`. Always parameterized (`$param`), never string-formatted with user input. Space names in `emb_<space>` / `vec_<label>_<space>` must be validated identifier fragments.
+- **Derived vs. user data:** re-ingest may replace sections, chunks, figures, authors and parsed citation edges. It must never delete notes, categories, ratings, manual citations or manual metadata fixes (ADR 0004). Cover this in tests when touching ingestion.
+- **Embeddings and retrieval:** go through the embedding space registry (`EULE_EMBEDDING_SPACES`) and the provider interface in `backend/app/search/`. Never hardcode a model or write ad-hoc vector properties; a new model is a new space plus index plus backfill job (ADR 0009). Tests use a fake provider — no network in tests.
+- **External services:** GROBID via `EULE_GROBID_URL`; Mistral OCR only through the fallback gate (ADR 0008). Do not call OCR/embedding APIs from tests; use fixtures/fakes.
+- **API:** REST under `/api/v1` (ADR 0015). Pydantic schemas are separate from graph records. Use the error envelope `{"error": {"code", "message", "details"}}`. There is no authentication yet: the API is unauthenticated and must bind to localhost only — never `0.0.0.0`, never expose it (ADR 0006).
+- **Frontend:** Vue 3 + TypeScript + Vuetify 3 + Vue Router + `@tanstack/vue-query`. No Tailwind, no Pinia. Server state belongs in the query cache; ephemeral UI state in composables. Relative `/api` URLs (Vite proxy in dev).
+- **Users:** one seeded local `User` node. Services take a user id parameter instead of hardcoding "local", so multi-user auth stays additive (ADR 0006).
+- **ADR process:** significant or expensive-to-reverse decision → new ADR in `docs/adr/` using the template in ADR 0001 (title, status, date, context, decision, consequences), next number, add to `docs/adr/README.md`. Never rewrite an accepted ADR; supersede it. Update `docs/architecture.md` when the design changes. Small, reversible choices are not ADRs.
+- **Open topics:** unresolved questions go under "Open questions" in `docs/architecture.md` (or become issues); do not invent decisions for them silently.
+
+## Where things go
+
+| Change | Location |
+|---|---|
+| New ingestion source | `backend/app/ingest/sources/` (implement the source adapter interface) |
+| New pipeline stage or extraction logic | `backend/app/ingest/`, enqueued via worker |
+| New search mode or fusion logic | `backend/app/search/`, plus an eval case if ranking changes |
+| New graph label, relationship or property | ADR 0004/0005 + `backend/app/graph/` + API schemas |
+| New embedding model or modality | ADR 0009/0010 + space registry config + backfill job |
+| New API endpoint | `backend/app/api/`, schema under `/api/v1` |
+| New page or feature | `frontend/src/pages/` or `frontend/src/features/` + router + API hook |
+| New dependency service | `infra/compose.yaml` (Podman), `.env.example`, ADR if it changes architecture |
+
+## Definition of done
+
+- Affected tests pass; `ruff check`/`ruff format` (backend) and `pnpm lint`/type check (frontend) are clean.
+- Retrieval-affecting changes: evaluation run recorded (recall@k, MRR, nDCG@10) per ADR 0009.
+- `docs/architecture.md` updated when design changed; new ADR added and indexed when a decision was made.
+- No secrets in the repo; `.env.example` updated for new variables.
+- `infra/compose.yaml` still parses and works with Podman (`podman compose ... config`).

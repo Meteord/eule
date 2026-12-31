@@ -1,0 +1,287 @@
+# Eule — Architecture
+
+Eule is a research assistant and research management system for a small team (one or two researchers). It keeps research papers and their metadata in a knowledge graph, extracts structured content (sections, figures, references), and makes it searchable through hybrid text and multimodal figure retrieval. Researchers add notes, annotations, ratings, categories and citation links on top.
+
+This document is the entry point. Decisions with long-term consequences are recorded as ADRs in [`docs/adr/`](adr/README.md) and referenced from the relevant sections.
+
+**Status:** foundation. The first iteration is local-only, unauthenticated and single-user. Topics deliberately left open are collected in [§10](#10-open-questions--follow-up-issues).
+
+## 1. Scope
+
+### First iteration
+
+- Ingest papers through the API: PDF upload, direct URL, DOI/arXiv/OpenAlex identifier (metadata plus an open-access PDF where available).
+- Parse PDFs into structured content: GROBID first, Mistral OCR as fallback, PyMuPDF for figures and page assets.
+- Knowledge graph in Neo4j: papers, authors, sections, chunks, figures, notes, categories, citation edges, ratings.
+- Multi-space embeddings (text and multimodal image) with hybrid retrieval: Neo4j full-text plus vector search fused with Reciprocal Rank Fusion, including finding figures with text queries.
+- Vue SPA: search, paper detail, note editor, categories, ingestion status.
+- Local development: host processes (`uv`, `pnpm`) and a Podman compose stack for Neo4j and GROBID.
+
+### Deferred / out of scope for the first iteration
+
+- Authentication, user management, roles, TLS.
+- Zotero integration (source adapter interface only, ADR 0012).
+- LLM features: summaries, claim extraction, RAG answer synthesis, reranking.
+- Containerized API/worker deployment and cloud hosting.
+- Graph visualization in the UI.
+- Reference-list extraction on the Mistral OCR fallback path.
+
+## 2. Containers and components
+
+```mermaid
+flowchart LR
+    browser["Researcher browser"]
+    web["Vue SPA<br/>Vite dev server"]
+    api["FastAPI API"]
+    worker["Ingestion worker"]
+    neo4j[("Neo4j 5")]
+    queue[("SQLite job queue")]
+    blobs[("Blob volume<br/>PDFs, figure crops")]
+    grobid["GROBID"]
+    mistral["Mistral OCR API"]
+    embed["Embedding provider API"]
+
+    browser --> web
+    web -->|"/api proxy"| api
+    api --> neo4j
+    api --> blobs
+    api -->|"enqueue"| queue
+    api -->|"embed queries and notes"| embed
+    worker -->|"dequeue"| queue
+    worker --> neo4j
+    worker --> blobs
+    worker --> grobid
+    worker -->|"fallback"| mistral
+    worker --> embed
+```
+
+| Component | Location | Responsibility |
+|---|---|---|
+| `api` | `backend/app/api/` | REST API. Reads and writes Neo4j, enqueues ingestion jobs, embeds queries and notes. |
+| `worker` | `backend/app/workers/`, `backend/app/ingest/` | Runs ingestion and embedding jobs: resolve, fetch, parse, structure, embed. Same code base as the API, separate process. |
+| `web` | `frontend/` | Vue 3 SPA (Vuetify 3), served by the Vite dev server in development. |
+| `neo4j` | `infra/compose.yaml` | The only knowledge store, including full-text and vector indexes. |
+| `sqlite` | file on a local path (config) | Job queue only (Huey). Not a system of record. |
+| `blobs` | directory on a local path (config) | PDFs and extracted figure images, content-addressed by SHA-256. |
+| `grobid` | `infra/compose.yaml` | Scholarly PDF → TEI XML: header, sections, references, figure captions. |
+| Mistral OCR | external API | Fallback text extraction for scanned or hard PDFs. |
+| Embedding provider | external API | Embeddings for all registered spaces. Provider chosen at implementation time. |
+
+Local development ports: SPA `5173` (proxies `/api` to `8000`), API `8000`, Neo4j `7687` (bolt) / `7474` (browser), GROBID `8070`. Container ports are bound to `127.0.0.1` only; the API is unauthenticated and must stay local (ADR 0006, ADR 0014).
+
+## 3. Data model
+
+Detailed node and relationship shapes and their rationale are in ADR 0004 (graph model) and ADR 0005 (notes and arguments).
+
+```mermaid
+flowchart LR
+    Author["Author"] -->|"AUTHORED (position)"| Paper["Paper"]
+    Paper -->|"HAS_SECTION (order)"| Section["Section"]
+    Section -->|"HAS_CHUNK (order)"| Chunk["Chunk"]
+    Paper -->|"HAS_FIGURE (order)"| Figure["Figure"]
+    Paper -->|"CITES (source)"| Paper
+    Paper -->|"IN_CATEGORY"| Category["Category"]
+    Category -->|"SUBCATEGORY_OF"| Category
+    Note["Note"] -->|"PART_OF"| Paper
+    Note -->|"PART_OF"| Section
+    Note -->|"PART_OF"| Figure
+    Note -->|"PART_OF"| Note
+    Note -->|"CITES (source)"| Paper
+    Note -->|"SUPPORTS / CONTRADICTS / REFINES / RELATED_TO"| Note
+    Note -->|"IN_CATEGORY"| Category
+    User["User"] -->|"WROTE"| Note
+    User -->|"RATED (relevance)"| Paper
+    User -->|"RATED (relevance)"| Note
+```
+
+### Node labels
+
+| Label | Purpose | Key properties |
+|---|---|---|
+| `Paper` | A publication. May be a stub for an unresolved citation. | `id`, `title`, `abstract`, `year`, `venue`, `doi`, `arxiv_id`, `openalex_id`, `zotero_key`, `external_ids`, `status`, `source`, `pdf_blob`, `ingest_error`, `created_at`, `updated_at`, `emb_<space>` |
+| `Author` | Paper author. | `id`, `name`, `orcid`, `openalex_id` |
+| `Section` | Structural unit of a paper (abstract, introduction, methods, …). | `id`, `title`, `kind`, `order` |
+| `Chunk` | Retrieval-sized passage inside exactly one section. | `id`, `text`, `order`, `token_count`, `emb_<space>` |
+| `Figure` | Extracted figure or table image. | `id`, `label`, `caption`, `ocr_text`, `page`, `bbox`, `image_blob`, `order`, `emb_<space>` |
+| `Note` | Researcher (later also LLM) knowledge atom. | `id`, `kind`, `title`, `body`, `created_at`, `updated_at`, `emb_<space>` |
+| `Category` | Topic in a hierarchical taxonomy (e.g. "model training"). | `id`, `name`, `description` |
+| `User` | Researcher. First iteration: one seeded local user. | `id`, `name`, `created_at` |
+
+- `Note.kind` ∈ `note | claim | annotation | summary`.
+- `Section.kind` is derived from the parser (`abstract`, `introduction`, `methods`, `results`, `discussion`, `references`, `other`).
+- `emb_<space>` is a vector property per registered embedding space (see §5). Notes are embedded in text spaces; figures in text and image spaces.
+- The text of a section is the ordered concatenation of its chunks; sections do not duplicate it.
+- `Paper.status` ∈ `stub | queued | fetching | parsing | embedding | ready | failed`.
+
+### Identity and deduplication
+
+- Every node has an opaque UUID `id`, never derived from content.
+- Papers are matched on identifiers in priority order: DOI (normalized lowercase) → arXiv ID → OpenAlex ID → `zotero_key` (reserved) → fuzzy title + year + first author (only used to suggest, never to auto-merge).
+- Canonical identifiers live in top-level properties (`doi`, `arxiv_id`, `openalex_id`, `zotero_key`) so Neo4j uniqueness constraints can apply. Anything else goes into the `external_ids` map.
+- An unresolved reference creates a `Paper` stub (`status = 'stub'`) with whatever reference metadata is available. Ingesting the real paper later upgrades the same node in place. If a stub turns out to duplicate an existing paper, a merge routine moves its relationships and deletes the stub.
+- Derived content (sections, chunks, figures, citation edges from parsing) can always be regenerated. Notes, categories and ratings are user data and are never removed by re-ingest.
+
+### Indexes
+
+- **Constraints:** uniqueness of `id` on every label; uniqueness of `doi`, `arxiv_id`, `openalex_id` on `Paper` (Neo4j ignores nodes that do not have the property).
+- **Full-text indexes** (Neo4j Lucene): `Paper` title + abstract, `Chunk` text, `Note` title + body, `Figure` caption + OCR text.
+- **Vector indexes** (Neo4j, cosine): one per `(label, space)` combination in use — e.g. `Chunk × text`, `Paper × text`, `Note × text`, `Figure × text`, `Figure × image`. Index name `vec_<label>_<space>`, dimensions from the space registry, fixed at creation (ADR 0009).
+
+Neo4j maintains both index types on write; no separate indexing service exists (ADR 0003).
+
+## 4. Ingestion
+
+### Sources
+
+All sources implement one adapter interface that resolves a request into a paper candidate (metadata plus a way to obtain the PDF). Adapters live in `backend/app/ingest/sources/` (ADR 0012).
+
+- **upload** — PDF sent to the API.
+- **url** — direct link to a PDF.
+- **identifier** — DOI, arXiv or OpenAlex ID; metadata resolved via the corresponding APIs, PDF fetched when an open-access copy exists.
+- **zotero** — reserved, not implemented.
+
+### Pipeline
+
+Each stage is a job step with recorded status and error; the paper's `status` reflects the furthest stage reached. Jobs are idempotent: re-running a paper replaces its derived subgraph and reuses unchanged blobs.
+
+1. **resolve** — determine identity, find or create the `Paper` (upsert), merge metadata without overwriting non-empty fields with empty ones.
+2. **fetch** — download the PDF if necessary, store it in the blob store keyed by SHA-256, record `pdf_blob` (ADR 0011).
+3. **parse** — run GROBID (ADR 0008). Quality gate: GROBID error/timeout, body text below a configured token threshold, or no usable text layer → fall back to Mistral OCR (pages rendered with PyMuPDF, OCR returns Markdown per page). PyMuPDF always handles embedded-image extraction and figure crops; GROBID supplies figure captions and coordinates when available.
+4. **structure** — write `Author`, `Section`, `Chunk` and `Figure` nodes; parse the reference list (GROBID path) into `CITES` edges and stub papers.
+5. **embed** — compute vectors for every registered space: chunks, paper title+abstract, figure captions/OCR text (text spaces), figure crops (image spaces). Notes are embedded by the API on write and by a backfill job when a space is added.
+6. **finalize** — link citations to papers that are now known, set `status = 'ready'`.
+
+Failures set `status = 'failed'` and `ingest_error`; the same paper can be retried with `POST /papers/{id}/reingest`. The worker runs a small number of jobs concurrently (2–4); API requests never perform extraction inline (ADR 0007).
+
+**Known gap:** references are only parsed from GROBID output. On the Mistral OCR path citation edges are missing until an LLM-based reference extractor is added.
+
+## 5. Embeddings and retrieval
+
+Retrieval quality is the core value of the product, so retrieval is a first-class module with its own evaluation loop, and the embedding model is an implementation detail that can change without touching callers. Decisions are in ADR 0009 (spaces, chunking, fusion) and ADR 0010 (figure embeddings).
+
+### Embedding spaces
+
+An embedding space is a named vector space with a fixed provider, model, dimension and modality capability. Spaces are declared in configuration and loaded through a registry at startup. Typical first-iteration set:
+
+| Space | Model type | Modalities | Applied to |
+|---|---|---|---|
+| `text` | text embedding model | text → text | `Chunk`, `Paper` (title+abstract), `Note`, `Figure` (caption+OCR) |
+| `image` | multimodal embedding model | text and image in one space | `Figure` (crop as image; text queries map into the same space) |
+
+The multimodal model may share a provider and API key with the text model; the spaces remain distinct because they cover different labels and are validated separately.
+
+- Each space maps to property `emb_<space>` on every label it covers and to vector index `vec_<label>_<space>`. Space names must be valid Cypher identifier fragments.
+- All embedding calls go through one provider interface with typed inputs (text, image) and a query/document distinction where the provider supports task instructions.
+- Each node records which model produced its vector (`embedding_meta: {space: "provider/model@version"}`). Nodes without a vector for a space are skipped by that space's index.
+- **Changing models:** register a new space (e.g. `text_v2`), create its index, run a backfill job that embeds all covered nodes, switch the query configuration, then drop the old space and property. Dimensions are never changed in place.
+
+### Chunking and embedding inputs
+
+- Structure-aware chunking: split within section boundaries on paragraph/sentence units; target 400–700 tokens with 10–15 % overlap; never cross a section boundary; merge tiny trailing fragments. OCR Markdown is split on headings when present, otherwise by paragraph windows.
+- Chunk embedding input = paper title + section path + chunk text, so a passage is embedded with its context; stored `Chunk.text` stays clean.
+- `Paper` vector = title + abstract. `Note` vector = title + body. `Figure` text vector = caption + OCR text. `Figure` image vector = the crop itself.
+- Embedding failures are retried by the worker. A paper may be `ready` with some vectors missing and is repaired by a backfill job.
+
+### Search
+
+`GET /api/v1/search` with `q`, `mode` (`hybrid` default, `keyword`, `semantic`), `types` (`paper`, `note`, `figure`) and filters (category including descendants, year range, author, paper, section kind).
+
+1. Embed the query once per applicable space (for figures: the text space for captions/OCR and the multimodal space for image vectors).
+2. Run in parallel: full-text queries (Lucene) over the relevant indexes and vector queries (`top_k` per index, over-fetching where filters apply); filters are applied in the surrounding Cypher `MATCH`.
+3. Fuse candidate lists with Reciprocal Rank Fusion (`score = Σ 1/(k + rank)`, `k = 60`) in the application layer. `keyword` and `semantic` modes are the same pipeline with one source disabled.
+4. Hydrate and group hits: chunk hits aggregate under their paper/section keeping the best chunk and score; results are typed (`paper`, `note`, `figure`) with snippet, score and paper context. Figure hits carry an image reference and caption.
+5. `?debug=true` returns per-source ranks and scores for tuning.
+
+Related papers and notes (shared citations, shared categories, paper-vector similarity) are served by a separate `/papers/{id}/related` endpoint, so graph expansion never distorts search ranking.
+
+A reranker, query expansion or RAG answer layer can be inserted after fusion later without changing the index layout.
+
+### Finding figures with text
+
+Figures are indexed twice: caption/OCR text in the text space, crop image in the multimodal space. A text query is embedded in both spaces and both candidate lists are fused, so a figure is found either through its wording or through its visual content. Future extensions: query-by-image (upload an image, search the image space) and page-image embeddings.
+
+### Evaluation
+
+`backend/evals/` holds a growing set of queries with expected results (paper/section/figure identifiers, optional filters, optional graded relevance) and a runner that computes recall@k, MRR and nDCG@10 per modality against the retrieval service. Run it whenever chunking, indexes, fusion or an embedding model changes; record results in the PR or issue. The set starts small and hand-curated and grows with real searches that failed.
+
+## 6. API surface
+
+Conventions in ADR 0015. Base path `/api/v1`, JSON, OpenAPI generated by FastAPI.
+
+- **Ingestion**
+  - `POST /api/v1/papers/ingest` — multipart PDF or JSON `{source, value}`; returns `202` with paper id and status.
+  - `POST /api/v1/papers/{id}/reingest`
+  - `GET /api/v1/jobs/{id}` — job status and error.
+- **Papers**
+  - `GET /api/v1/papers` — filter by status, category, year, author; pagination.
+  - `GET /api/v1/papers/{id}` — metadata, abstract, section outline, figures, references/citations, categories, rating, note count.
+  - `PATCH /api/v1/papers/{id}` — manual metadata corrections (title, venue, year, abstract).
+  - `DELETE /api/v1/papers/{id}`
+  - `GET /api/v1/papers/{id}/related`
+- **Content**
+  - `GET /api/v1/sections/{id}`, `GET /api/v1/figures/{id}`; `GET /api/v1/figures/{id}/image` streams the crop from the blob store.
+- **Notes**
+  - `POST /api/v1/notes`, `GET/PATCH/DELETE /api/v1/notes/{id}` — payload includes `kind`, `title`, `body` (Markdown), `parent` (`{type: paper|section|figure|note, id}`), `citations` (paper ids) and `links` (typed note links).
+  - `GET /api/v1/notes?parent=...`
+- **Ratings**
+  - `PUT /api/v1/papers/{id}/rating`, `PUT /api/v1/notes/{id}/rating` — `{relevance: 1..5}`; attributed to the local user.
+- **Categories**
+  - `GET/POST /api/v1/categories`, `PATCH/DELETE /api/v1/categories/{id}`; membership via `POST/DELETE /api/v1/papers/{id}/categories/{categoryId}` and the note equivalent.
+- **Search**
+  - `GET /api/v1/search` (§5).
+- **Health**
+  - `GET /api/v1/health`.
+
+## 7. Users and authentication (deferred)
+
+First iteration: no authentication, API bound to localhost. A single seeded `:User` node (`name: "local"`, fixed id) owns notes (`WROTE`) and ratings (`RATED`), so authorship is already modelled as relationships. Future authentication (local accounts with argon2 hashes, HttpOnly cookie sessions, roles `admin`/`researcher`, later OIDC) attaches accounts to `User` nodes without changing graph or API shapes beyond an added auth layer. See ADR 0006.
+
+## 8. Frontend
+
+Vue 3 + Vite + TypeScript, Vuetify 3, Vue Router, `@tanstack/vue-query` (ADR 0013). No Tailwind; no Pinia — server state lives in the query cache, ephemeral UI state in composables.
+
+- `/` **Search** — query input, mode/type/filter controls, result cards for papers, notes and figures (with thumbnails).
+- `/papers/:id` **Paper detail** — metadata, abstract, section reader with inline figures, references and citations, related papers, rating, category chips, notes tree.
+- **Note editor** (dialog/drawer from a paper, section, figure or note) — Markdown editing with preview, kind selector, citation picker, typed links.
+- `/categories` — category tree management and papers per category.
+- `/ingest` — upload/URL/identifier form and ingestion status list with errors and retry.
+
+Development: the Vite dev server proxies `/api` to `http://localhost:8000`.
+
+## 9. Deployment and operations (local)
+
+Prerequisites: Podman with a compose provider (`podman compose`, or `podman-compose`), `uv`, Python 3.12+, `pnpm`, Node LTS.
+
+- `infra/compose.yaml` runs `neo4j` (5 community, named volume) and `grobid`; ports bind to `127.0.0.1`. On SELinux hosts, extra bind mounts need `:Z` relabeling.
+- Configuration is environment-based with the `EULE_` prefix, loaded from a root `.env` file (see `.env.example`); secrets are never committed: Neo4j password, `EULE_MISTRAL_API_KEY`, embedding provider key. Compose reads the same root `.env` via `--env-file`.
+- Development runs on the host: API (`uv run fastapi dev`), worker (`uv run huey_consumer ...`), frontend (`pnpm dev`).
+- Storage: Neo4j data volume, blob directory (`EULE_BLOB_DIR`), SQLite queue file (`EULE_QUEUE_DB_PATH`, not backed up).
+- Backups: `neo4j-admin database dump` through the compose service plus a copy of the blob directory.
+
+Future (out of scope now): `Containerfile`s for API and worker, Caddy for TLS and same-origin serving, S3-compatible blob storage behind the storage interface, managed Neo4j, authentication; any OCI runtime works (ADR 0014).
+
+### Configuration reference
+
+| Variable | Purpose |
+|---|---|
+| `EULE_NEO4J_URI`, `EULE_NEO4J_USER`, `EULE_NEO4J_PASSWORD` | Neo4j connection |
+| `EULE_GROBID_URL` | GROBID base URL (default `http://localhost:8070`) |
+| `EULE_MISTRAL_API_KEY`, `EULE_MISTRAL_OCR_MODEL` | Mistral OCR fallback |
+| `EULE_EMBEDDING_SPACES` | JSON registry of embedding spaces (name, provider, model, dims, modalities) |
+| provider-specific keys | e.g. `EULE_MISTRAL_API_KEY`, `EULE_VOYAGE_API_KEY`, `EULE_OPENAI_API_KEY` — whichever providers the registry names |
+| `EULE_BLOB_DIR`, `EULE_QUEUE_DB_PATH` | local storage paths |
+| `EULE_INGEST_*` | quality-gate thresholds, chunk size/overlap |
+| `EULE_RETRIEVAL_*` | `top_k`, RRF `k`, per-source limits |
+
+## 10. Open questions / follow-up issues
+
+- Zotero integration (Web API vs local API), sync direction, `zotero_key` identity (ADR 0012).
+- LLM layer: paper/section summaries, claim extraction, RAG Q&A with citations, LLM reference extraction for the OCR path.
+- Authentication, user management, OIDC (ADR 0006).
+- Embedding provider and model selection; evaluation of candidates on the seed query set.
+- Reranking and query expansion.
+- Image-example search and page-image embeddings.
+- Graph visualization UI.
+- Containerization and cloud deployment.
+- CI pipeline (lint, tests, retrieval evaluation).
+- Backup automation.
