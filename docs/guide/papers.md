@@ -17,7 +17,7 @@ Every paper has an opaque UUID. Papers are matched across sources by identifier,
 4. `zotero_key` (reserved for a later integration)
 5. Fuzzy title + year + first author — only used to suggest a match, never to auto-merge
 
-An unresolved citation creates a **stub** paper (`status = 'stub'`) with whatever metadata the reference provided. Ingesting the real paper later upgrades the same node in place. If a stub turns out to duplicate an existing paper, a merge routine moves its relationships and deletes the stub.
+An unresolved citation creates a **stub** paper (`status = 'stub'`) with whatever metadata the reference provided. Ingesting the real paper later upgrades the same node in place. If a stub turns out to duplicate an existing paper, an explicit merge moves its user relationships and deletes the stub. Non-empty target metadata is kept, duplicate categories and citations collapse to one edge, and if both papers have your rating the most recent one wins. See [ADR 0016](../adr/0016-reingest-preservation-and-stub-merge.md).
 
 ## Status lifecycle
 
@@ -41,4 +41,4 @@ Given a paper, `GET /api/v1/papers/{id}/related` suggests related papers and not
 
 ## Editing metadata
 
-`PATCH /api/v1/papers/{id}` lets you correct title, venue, year and abstract by hand. Manual corrections survive re-ingestion; derived content (sections, chunks, figures, parsed citation edges) is replaced. See [ADR 0004](../adr/0004-graph-data-model.md).
+`PATCH /api/v1/papers/{id}` lets you correct title, venue, year and abstract by hand. A manually edited field is recorded in `manual_fields` and is not overwritten by ingestion or re-ingestion. Send `null` for a field to undo the correction and restore the automatic value. Manual citations are marked separately from parsed ones and are preserved when references are re-parsed. Derived content (sections, chunks, figures, parsed citation edges) is replaced; see [ADR 0004](../adr/0004-graph-data-model.md) and [ADR 0016](../adr/0016-reingest-preservation-and-stub-merge.md).

@@ -19,6 +19,7 @@ Decisions are recorded following [ADR 0001](0001-record-architecture-decisions.m
 | [0013](0013-frontend-architecture.md)                 | Frontend: Vue 3 SPA with Vuetify, query cache instead of a store         | Accepted |
 | [0014](0014-local-only-deployment-with-podman.md)     | Local-only deployment with Podman                                        | Accepted |
 | [0015](0015-api-conventions.md)                       | API conventions                                                          | Accepted |
+| [0016](0016-reingest-preservation-and-stub-merge.md)  | Re-ingest preservation and stub merge                                    | Accepted |
 
 ## Adding a decision
 

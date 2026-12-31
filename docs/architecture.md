@@ -96,22 +96,23 @@ flowchart LR
 
 ### Node labels
 
-| Label      | Purpose                                                          | Key properties                                                                                                                                                                                        |
-| ---------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Paper`    | A publication. May be a stub for an unresolved citation.         | `id`, `title`, `abstract`, `year`, `venue`, `doi`, `arxiv_id`, `openalex_id`, `zotero_key`, `external_ids`, `status`, `source`, `pdf_blob`, `ingest_error`, `created_at`, `updated_at`, `emb_<space>` |
-| `Author`   | Paper author.                                                    | `id`, `name`, `orcid`, `openalex_id`                                                                                                                                                                  |
-| `Section`  | Structural unit of a paper (abstract, introduction, methods, …). | `id`, `title`, `kind`, `order`                                                                                                                                                                        |
-| `Chunk`    | Retrieval-sized passage inside exactly one section.              | `id`, `text`, `order`, `token_count`, `emb_<space>`                                                                                                                                                   |
-| `Figure`   | Extracted figure or table image.                                 | `id`, `label`, `caption`, `ocr_text`, `page`, `bbox`, `image_blob`, `order`, `emb_<space>`                                                                                                            |
-| `Note`     | Researcher (later also LLM) knowledge atom.                      | `id`, `kind`, `title`, `body`, `created_at`, `updated_at`, `emb_<space>`                                                                                                                              |
-| `Category` | Topic in a hierarchical taxonomy (e.g. "model training").        | `id`, `name`, `description`                                                                                                                                                                           |
-| `User`     | Researcher. First iteration: one seeded local user.              | `id`, `name`, `created_at`                                                                                                                                                                            |
+| Label      | Purpose                                                          | Key properties                                                                                                                                                                                                                                                                   |
+| ---------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Paper`    | A publication. May be a stub for an unresolved citation.         | `id`, `title`, `abstract`, `year`, `venue`, `manual_fields`, `auto_title`, `auto_venue`, `auto_year`, `auto_abstract`, `doi`, `arxiv_id`, `openalex_id`, `zotero_key`, `external_ids`, `status`, `source`, `pdf_blob`, `ingest_error`, `created_at`, `updated_at`, `emb_<space>` |
+| `Author`   | Paper author.                                                    | `id`, `name`, `orcid`, `openalex_id`                                                                                                                                                                                                                                             |
+| `Section`  | Structural unit of a paper (abstract, introduction, methods, …). | `id`, `title`, `kind`, `order`                                                                                                                                                                                                                                                   |
+| `Chunk`    | Retrieval-sized passage inside exactly one section.              | `id`, `text`, `order`, `token_count`, `emb_<space>`                                                                                                                                                                                                                              |
+| `Figure`   | Extracted figure or table image.                                 | `id`, `label`, `caption`, `ocr_text`, `page`, `bbox`, `image_blob`, `order`, `emb_<space>`                                                                                                                                                                                       |
+| `Note`     | Researcher (later also LLM) knowledge atom.                      | `id`, `kind`, `title`, `body`, `created_at`, `updated_at`, `emb_<space>`                                                                                                                                                                                                         |
+| `Category` | Topic in a hierarchical taxonomy (e.g. "model training").        | `id`, `name`, `description`                                                                                                                                                                                                                                                      |
+| `User`     | Researcher. First iteration: one seeded local user.              | `id`, `name`, `created_at`                                                                                                                                                                                                                                                       |
 
 - `Note.kind` ∈ `note | claim | annotation | summary`.
 - `Section.kind` is derived from the parser (`abstract`, `introduction`, `methods`, `results`, `discussion`, `references`, `other`).
 - `emb_<space>` is a vector property per registered embedding space (see §5). Notes are embedded in text spaces; figures in text and image spaces.
 - The text of a section is the ordered concatenation of its chunks; sections do not duplicate it.
 - `Paper.status` ∈ `stub | queued | fetching | parsing | embedding | ready | failed`.
+- `Paper.manual_fields` lists user-protected metadata fields (`title`, `venue`, `year`, `abstract`); the top-level fields are the effective values. `auto_<field>` holds the last non-empty automatic value for that field. Manual corrections take precedence over automatic values and are reverted by clearing and restoring the shadow value (ADR 0016).
 
 ### Identity and deduplication
 
@@ -119,7 +120,9 @@ flowchart LR
 - Papers are matched on identifiers in priority order: DOI (normalized lowercase) → arXiv ID → OpenAlex ID → `zotero_key` (reserved) → fuzzy title + year + first author (only used to suggest, never to auto-merge).
 - Canonical identifiers live in top-level properties (`doi`, `arxiv_id`, `openalex_id`, `zotero_key`) so Neo4j uniqueness constraints can apply. Anything else goes into the `external_ids` map.
 - An unresolved reference creates a `Paper` stub (`status = 'stub'`) with whatever reference metadata is available. Ingesting the real paper later upgrades the same node in place. If a stub turns out to duplicate an existing paper, a merge routine moves its relationships and deletes the stub.
-- Derived content (sections, chunks, figures, citation edges from parsing) can always be regenerated. Notes, categories and ratings are user data and are never removed by re-ingest.
+- Derived content (sections, chunks, figures, `CITES {source: "parsed"}` edges) can always be regenerated. Notes, categories, ratings, manual `CITES {source: "manual"}` edges and manual metadata corrections are user data and are never removed by re-ingest (ADR 0016).
+- Re-ingest preserves the UUID of matching sections and figures so attached notes stay anchored. Notes on unmatched sections or figures are reparented to the paper with `detached_from_*` snapshot properties before the old node is deleted. Citations have one edge per ordered paper pair, and manual provenance wins over parsed.
+- Stub merge is an explicit transaction that moves user relationships without duplicates or self-loops, keeps non-empty target metadata, and resolves conflicts deterministically (ADR 0016).
 
 ### Indexes
 
@@ -144,10 +147,10 @@ All sources implement one adapter interface that resolves a request into a paper
 
 Each stage is a job step with recorded status and error; the paper's `status` reflects the furthest stage reached. Jobs are idempotent: re-running a paper replaces its derived subgraph and reuses unchanged blobs.
 
-1. **resolve** — determine identity, find or create the `Paper` (upsert), merge metadata without overwriting non-empty fields with empty ones.
+1. **resolve** — determine identity, find or create the `Paper` (upsert), merge automatic metadata into `auto_*` without overwriting non-empty fields with empty ones; refresh effective fields only where not listed in `manual_fields` (ADR 0016).
 2. **fetch** — download the PDF if necessary, store it in the blob store keyed by SHA-256, record `pdf_blob` (ADR 0011).
 3. **parse** — run GROBID (ADR 0008). Quality gate: GROBID error/timeout, body text below a configured token threshold, or no usable text layer → fall back to Mistral OCR (pages rendered with PyMuPDF, OCR returns Markdown per page). PyMuPDF always handles embedded-image extraction and figure crops; GROBID supplies figure captions and coordinates when available.
-4. **structure** — write `Author`, `Section`, `Chunk` and `Figure` nodes; parse the reference list (GROBID path) into `CITES` edges and stub papers.
+4. **structure** — write `Author`, `Section`, `Chunk` and `Figure` nodes; parse the reference list (GROBID path) into `CITES {source: "parsed"}` edges and stub papers. Match old and new sections/figures to preserve UUIDs (ADR 0016), detach notes from unmatched parents to the paper with snapshot properties, and never touch manual citations or manual metadata.
 5. **embed** — compute vectors for every registered space: chunks, paper title+abstract, figure captions/OCR text (text spaces), figure crops (image spaces). Notes are embedded by the API on write and by a backfill job when a space is added.
 6. **finalize** — link citations to papers that are now known, set `status = 'ready'`.
 
@@ -215,7 +218,7 @@ Conventions in ADR 0015. Base path `/api/v1`, JSON, OpenAPI generated by FastAPI
 - **Papers**
     - `GET /api/v1/papers` — filter by status, category, year, author; pagination.
     - `GET /api/v1/papers/{id}` — metadata, abstract, section outline, figures, references/citations, categories, rating, note count.
-    - `PATCH /api/v1/papers/{id}` — manual metadata corrections (title, venue, year, abstract).
+    - `PATCH /api/v1/papers/{id}` — manual metadata corrections (title, venue, year, abstract). A non-null value sets a manual correction; `null` reverts that field to its automatic value. Responses include `manual_fields` (ADR 0016).
     - `DELETE /api/v1/papers/{id}`
     - `GET /api/v1/papers/{id}/related`
 - **Content**
