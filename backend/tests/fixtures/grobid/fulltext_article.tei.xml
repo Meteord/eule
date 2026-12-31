@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title level="a" type="main">Fixture Paper on Structured Parsing</title>
+        <author>
+          <persName>
+            <forename type="first">Ada</forename>
+            <surname>Lovelace</surname>
+          </persName>
+          <idno type="ORCID">https://orcid.org/0000-0002-1825-0097</idno>
+        </author>
+        <author>
+          <persName>
+            <forename type="first">Grace</forename>
+            <forename type="middle">Brewster</forename>
+            <surname>Hopper</surname>
+          </persName>
+        </author>
+      </titleStmt>
+      <publicationStmt>
+        <publisher>Fixture Press</publisher>
+        <date type="publication" when="2024-03-01">March 2024</date>
+      </publicationStmt>
+      <sourceDesc>
+        <biblStruct type="journal_article">
+          <analytic>
+            <title level="a" type="main">Fixture Paper on Structured Parsing</title>
+            <author>
+              <persName>
+                <forename>Ada</forename>
+                <surname>Lovelace</surname>
+              </persName>
+            </author>
+            <idno type="DOI">10.1000/eule.2024.001</idno>
+            <idno type="arXiv">2101.00001v2</idno>
+          </analytic>
+          <monogr>
+            <title level="j">Journal of Test Fixtures</title>
+            <imprint>
+              <date type="published" when="2024">2024</date>
+            </imprint>
+          </monogr>
+        </biblStruct>
+      </sourceDesc>
+    </fileDesc>
+    <profileDesc>
+      <abstract>
+        <p>This fixture describes a parser-neutral ingestion document.</p>
+        <p>It exercises metadata, sections, figures and references.</p>
+      </abstract>
+    </profileDesc>
+    <encodingDesc>
+      <appInfo>
+        <application ident="GROBID" version="0.8.2">GROBID</application>
+      </appInfo>
+    </encodingDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <div>
+        <head>1 Introduction</head>
+        <p>Research papers arrive as PDF files with varied layouts and inconsistent text layers.</p>
+        <p>A parser-neutral document model keeps every downstream stage independent of the extraction tool.</p>
+      </div>
+      <div>
+        <head>2 Methods</head>
+        <p>We process each stored document with a bounded primary parser and inspect the text layer first.</p>
+        <div>
+          <head>2.1 Data Collection</head>
+          <p>Fixtures cover complete, short, malformed and fallback cases without contacting external services.</p>
+        </div>
+      </div>
+      <figure coords="2, 10.5, 20.5, 100, 50">
+        <head>Figure 1</head>
+        <figDesc>A pipeline diagram showing the quality gate and parser boundary.</figDesc>
+      </figure>
+      <div>
+        <head>3 Results</head>
+        <p>The normalized document preserves ordered sections, figure captions and raw references.</p>
+      </div>
+      <div>
+        <head>4 Discussion and Conclusion</head>
+        <p>Failures become typed fallback decisions rather than unhandled exceptions in worker code.</p>
+      </div>
+    </body>
+    <back>
+      <div type="references">
+        <listBibl>
+          <biblStruct xml:id="b0">
+            <analytic>
+              <title level="a" type="main">A Structured Parsing Reference</title>
+              <author>
+                <persName>
+                  <forename>Alan</forename>
+                  <surname>Turing</surname>
+                </persName>
+              </author>
+              <idno type="DOI">10.1000/ref.001</idno>
+            </analytic>
+            <monogr>
+              <title level="j">Journal of References</title>
+              <imprint>
+                <date type="published" when="2020">2020</date>
+              </imprint>
+              <biblScope unit="volume">12</biblScope>
+              <biblScope unit="issue">3</biblScope>
+              <biblScope unit="page" from="40" to="55">40-55</biblScope>
+            </monogr>
+            <note type="raw_reference">Turing, A. (2020). A Structured Parsing Reference. Journal of References, 12(3), 40-55.</note>
+          </biblStruct>
+          <biblStruct xml:id="b1">
+            <monogr>
+              <title level="m">A Book About Documents</title>
+              <author>
+                <persName>
+                  <forename>Katherine</forename>
+                  <surname>Johnson</surname>
+                </persName>
+              </author>
+              <imprint>
+                <date type="published" when="1962">1962</date>
+              </imprint>
+            </monogr>
+            <ptr target="https://example.org/books/documents"/>
+          </biblStruct>
+        </listBibl>
+      </div>
+    </back>
+  </text>
+</TEI>

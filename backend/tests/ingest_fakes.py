@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 
 from app.ingest.http import DEFAULT_HTTP_CHUNK_SIZE
+from app.ingest.parsing.grobid import GrobidResponse
 
 
 class FakeHttpResponse:
@@ -68,3 +69,43 @@ class FakeHttpClient:
         if url not in self.responses:
             raise AssertionError(f"Unexpected HTTP request in test: {url}")
         return self.responses[url]
+
+
+class FakeGrobidTransport:
+    """Injected GROBID transport; never opens a network connection."""
+
+    def __init__(
+        self,
+        *,
+        response: GrobidResponse | None = None,
+        error: BaseException | None = None,
+    ) -> None:
+        self.response = response
+        self.error = error
+        self.calls: list[dict[str, object]] = []
+
+    def post_pdf(
+        self,
+        url: str,
+        *,
+        pdf: bytes,
+        filename: str,
+        form_fields: Mapping[str, str],
+        timeout: float,
+        max_response_bytes: int,
+    ) -> GrobidResponse:
+        self.calls.append(
+            {
+                "url": url,
+                "pdf": pdf,
+                "filename": filename,
+                "form_fields": dict(form_fields),
+                "timeout": timeout,
+                "max_response_bytes": max_response_bytes,
+            }
+        )
+        if self.error is not None:
+            raise self.error
+        if self.response is None:
+            raise AssertionError("FakeGrobidTransport has neither response nor error")
+        return self.response
