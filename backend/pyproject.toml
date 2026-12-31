@@ -14,6 +14,7 @@ dev = [
     "httpx>=0.29.0",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
+    "ty>=1.5.0",
 ]
 
 [tool.pytest.ini_options]
@@ -29,3 +30,9 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
+include = ["app", "tests"]

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from app.graph.driver import Neo4jClient
+from app.graph.driver import GraphClient
 
 # Fixed identity for the single local user of the first iteration (ADR 0006).
 LOCAL_USER_ID = "8a3f6e2c-9b1d-4c7a-8e5f-0a2b4c6d8e1f"
@@ -85,11 +85,11 @@ def _as_set(value: Any) -> set[str]:
     return {str(item) for item in value}
 
 
-def _existing_constraints(client: Neo4jClient) -> dict[str, Any]:
+def _existing_constraints(client: GraphClient) -> dict[str, Any]:
     return {row["name"]: row for row in client.query(SHOW_CONSTRAINTS_QUERY)}
 
 
-def _existing_indexes(client: Neo4jClient) -> dict[str, Any]:
+def _existing_indexes(client: GraphClient) -> dict[str, Any]:
     return {row["name"]: row for row in client.query(SHOW_INDEXES_QUERY)}
 
 
@@ -127,7 +127,7 @@ def _index_problem(spec: FulltextIndexSpec, row: Any) -> str | None:
     )
 
 
-def _schema_conflicts(client: Neo4jClient) -> list[str]:
+def _schema_conflicts(client: GraphClient) -> list[str]:
     constraints = _existing_constraints(client)
     indexes = _existing_indexes(client)
     conflicts: list[str] = []
@@ -146,7 +146,7 @@ def _schema_conflicts(client: Neo4jClient) -> list[str]:
     return conflicts
 
 
-def verify_schema(client: Neo4jClient) -> None:
+def verify_schema(client: GraphClient) -> None:
     """Raise SchemaError unless all expected constraints and indexes are present and match."""
 
     constraints = _existing_constraints(client)
@@ -169,7 +169,7 @@ def verify_schema(client: Neo4jClient) -> None:
         raise SchemaError("Neo4j schema mismatch: " + "; ".join(unique_problems))
 
 
-def seed_local_user(client: Neo4jClient) -> None:
+def seed_local_user(client: GraphClient) -> None:
     now = datetime.now(UTC).isoformat()
     client.execute_write(
         SEED_LOCAL_USER_QUERY,
@@ -177,7 +177,7 @@ def seed_local_user(client: Neo4jClient) -> None:
     )
 
 
-def apply_schema(client: Neo4jClient) -> None:
+def apply_schema(client: GraphClient) -> None:
     """Create missing constraints/full-text indexes and seed the local user.
 
     Existing objects with conflicting definitions are reported before any DDL is

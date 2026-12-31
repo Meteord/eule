@@ -43,9 +43,9 @@ pre-commit install
 pre-commit run --all-files
 ```
 
-The hooks cover whitespace and file hygiene, YAML checks, secret scanning (detect-secrets) and ruff for `backend/`. CI repeats the hooks, runs gitleaks over history and runs Trivy for vulnerabilities, misconfigurations and secrets.
+The hooks cover whitespace and file hygiene, YAML checks, secret scanning (detect-secrets), and ruff and ty for `backend/`. CI repeats the hooks, runs gitleaks over history and runs Trivy for vulnerabilities, misconfigurations and secrets.
 
-Backend and frontend commands (`uv sync`, `uv run fastapi dev`, `uv run pytest`, `uv run ruff check .`, `pnpm install`, `pnpm dev`, `pnpm test`, `pnpm lint`) are listed in [`AGENTS.md`](https://github.com/Meteord/eule/blob/main/AGENTS.md) and [Operations → Local stack](../operations/local-stack.md). Containers are Podman only — never `docker`. Backend integration tests start a disposable Neo4j container with Podman and are skipped when Podman or the `neo4j:5-community` image is unavailable; the API applies the schema and seeds the local user at startup.
+Backend and frontend commands (`uv sync`, `uv run fastapi dev`, `uv run pytest`, `uv run ruff check .`, `uv run ty check`, `pnpm install`, `pnpm dev`, `pnpm test`, `pnpm lint`) are listed in [`AGENTS.md`](https://github.com/Meteord/eule/blob/main/AGENTS.md) and [Operations → Local stack](../operations/local-stack.md). Containers are Podman only — never `docker`. Backend integration tests start a disposable Neo4j container with Podman and are skipped when Podman or the `neo4j:5-community` image is unavailable; the API applies the schema and seeds the local user at startup.
 
 ## Workflow
 
@@ -57,7 +57,7 @@ Backend and frontend commands (`uv sync`, `uv run fastapi dev`, `uv run pytest`,
 
 ## Conventions worth knowing
 
-- **Python:** 3.12+, FastAPI, pydantic v2, ruff, pytest; `uv` is the only Python package manager (no pip, poetry or requirements.txt).
+- **Python:** 3.12+, FastAPI, pydantic v2, ruff, ty, pytest; `uv` is the only Python package manager (no pip, poetry or requirements.txt).
 - **Configuration:** `EULE_*` environment variables in `backend/app/core/config.py` via pydantic-settings; add new variables to `.env.example` and [Configuration](../operations/configuration.md). Never commit `.env` or API keys.
 - **Cypher:** lives in `backend/app/graph/` or `backend/app/search/`, always parameterized, never string-formatted with user input. Embedding space names must be identifier-safe fragments.
 - **Derived vs. user data:** re-ingest may replace sections, chunks, figures, authors and parsed citation edges, but must never delete notes, categories, ratings, manual citations or manual metadata fixes ([ADR 0004](../adr/0004-graph-data-model.md)). Cover this in tests when touching ingestion.
