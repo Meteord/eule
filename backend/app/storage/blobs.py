@@ -1,4 +1,4 @@
-"""Content-addressed blob storage behind a small interface (ADR 0011).
+"""Content-addressed blob storage behind a small interface (ADR 0011, ADR 0019).
 
 Keys are lowercase SHA-256 hex digests of the content. The filesystem
 implementation shards keys into two two-character directory levels and stages

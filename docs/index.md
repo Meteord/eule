@@ -52,6 +52,6 @@ features:
           height: "32"
           wrap: true
       title: Local and private
-      details: Runs on your own machine with Podman for Neo4j and GROBID. The API binds to localhost only and is unauthenticated in the first iteration.
+      details: Runs on your own machine with Podman for Neo4j, RustFS and GROBID. The API binds to localhost only and is unauthenticated in the first iteration.
       link: /operations/
 ---

@@ -13,7 +13,7 @@ backend/                 uv project: FastAPI app, worker, tests, evals
   app/api/               routers and request/response schemas
   app/core/              settings (env), security
   app/graph/             Neo4j driver, repositories, schema/index setup — all Cypher
-  app/storage/           BlobStore interface and filesystem blob implementation
+  app/storage/           BlobStore interface, filesystem and S3 implementations
   app/ingest/            source adapters and pipeline stages (to be added)
   app/search/            embedding spaces, providers, retrieval, fusion (to be added)
   app/workers/           queue consumer / job definitions (to be added)
@@ -26,7 +26,7 @@ docs/                    VitePress documentation site (pnpm project, English onl
   operations/            local stack, configuration (canonical env reference), backups
   development/           contributor guide and notes on the docs site
   .vitepress/            VitePress config, theme; cache and build output are gitignored
-infra/compose.yaml       Podman compose stack: neo4j + grobid
+infra/compose.yaml       Podman compose stack: neo4j + rustfs + grobid
 .env.example             documented environment variables (copy to .env)
 .github/                 issue/PR templates, CI, Trivy and Docs workflows
 .coderabbit.yaml         CodeRabbit pull request review configuration
@@ -61,7 +61,7 @@ Hooks run on `git commit`. `no-commit-to-branch` blocks direct commits to `main`
 ```bash
 podman compose --env-file .env -f infra/compose.yaml up -d
 podman compose --env-file .env -f infra/compose.yaml ps
-podman compose --env-file .env -f infra/compose.yaml logs -f neo4j grobid
+podman compose --env-file .env -f infra/compose.yaml logs -f neo4j grobid rustfs
 podman compose --env-file .env -f infra/compose.yaml down
 ```
 
@@ -104,7 +104,7 @@ pnpm check:links  # after build: validates internal links and #anchors
 pnpm lint         # prettier --check; pnpm fix to format
 ```
 
-Local ports: SPA 5173, docs 5174, API 8000, Neo4j 7687 bolt / 7474 browser, GROBID 8070.
+Local ports: SPA 5173, docs 5174, API 8000, Neo4j 7687 bolt / 7474 browser, GROBID 8070, RustFS 9000 S3 API / 9001 console.
 
 ## Conventions
 

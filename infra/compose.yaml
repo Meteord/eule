@@ -1,10 +1,12 @@
 # Local dependency stack for Eule development.
 # Runtime: Podman (podman compose / podman-compose). Never Docker.
 #
-#   cp .env.example .env        # from the repository root, set EULE_NEO4J_PASSWORD
+#   cp .env.example .env        # from the repository root, set secrets
 #   podman compose --env-file .env -f infra/compose.yaml up -d
 #
 # All ports are bound to localhost only. The API is unauthenticated (ADR 0006).
+# rustfs-init is a one-shot service that waits for RustFS and creates the
+# configured blob bucket; it exits successfully once the bucket exists.
 
 services:
   neo4j:
@@ -42,5 +44,49 @@ services:
       retries: 20
       start_period: 60s
 
+  rustfs:
+    image: docker.io/rustfs/rustfs:1.1.0
+    restart: unless-stopped
+    command: ["/data"]
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    environment:
+      RUSTFS_ACCESS_KEY: "${EULE_BLOB_S3_ACCESS_KEY:?set EULE_BLOB_S3_ACCESS_KEY in .env}"
+      RUSTFS_SECRET_KEY: "${EULE_BLOB_S3_SECRET_KEY:?set EULE_BLOB_S3_SECRET_KEY in .env}"
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_OBS_LOGGER_LEVEL: "error"
+    volumes:
+      - rustfs_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/health/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  rustfs-init:
+    image: docker.io/amazon/aws-cli:2.44.11
+    restart: "no"
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: "${EULE_BLOB_S3_ACCESS_KEY:?set EULE_BLOB_S3_ACCESS_KEY in .env}"
+      AWS_SECRET_ACCESS_KEY: "${EULE_BLOB_S3_SECRET_KEY:?set EULE_BLOB_S3_SECRET_KEY in .env}"
+      AWS_DEFAULT_REGION: "${EULE_BLOB_S3_REGION:-us-east-1}"
+      AWS_EC2_METADATA_DISABLED: "true"
+      EULE_BLOB_S3_BUCKET: "${EULE_BLOB_S3_BUCKET:?set EULE_BLOB_S3_BUCKET in .env}"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        endpoint="http://rustfs:9000"
+        if ! aws s3api head-bucket --bucket "$$EULE_BLOB_S3_BUCKET" --endpoint-url "$$endpoint" >/dev/null 2>&1; then
+          aws s3api create-bucket --bucket "$$EULE_BLOB_S3_BUCKET" --endpoint-url "$$endpoint"
+        fi
+
 volumes:
   neo4j_data:
+  rustfs_data:
