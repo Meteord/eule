@@ -198,6 +198,29 @@ class Settings(BaseSettings):
     chunk_target_tokens: int = Field(default=DEFAULT_CHUNK_TARGET_TOKENS, ge=1)
     chunk_overlap_tokens: int = Field(default=DEFAULT_CHUNK_OVERLAP_TOKENS, ge=0)
 
+    llm_provider: Literal["openai_compatible"] = "openai_compatible"
+    llm_api_url: str | None = None
+    llm_api_key: SecretStr | None = None
+    llm_model: str | None = None
+    llm_timeout_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
+    llm_max_output_tokens: int = Field(default=1024, ge=1)
+    llm_max_response_bytes: int = Field(default=1048576, ge=1)
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
+
+    @field_validator("llm_model")
+    @classmethod
+    def _validate_llm_model(cls, value: str | None) -> str | None:
+        return (value.strip() or None) if value is not None else None
+
+    @field_validator("llm_api_key")
+    @classmethod
+    def _validate_llm_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None:
+            key = value.get_secret_value()
+            if not key.isascii() or not key.isprintable() or " " in key:
+                raise ValueError("LLM API key must contain visible ASCII characters only")
+        return value
+
     embedding_spaces: Any = Field(default_factory=dict)
     embedding_api_url: str | None = Field(default=None)
     embedding_api_key: SecretStr | None = Field(default=None)
@@ -257,7 +280,7 @@ class Settings(BaseSettings):
     def _validate_embedding_spaces(cls, value: object) -> dict[str, dict[str, object]]:
         return spaces_to_config(parse_embedding_spaces(value))
 
-    @field_validator("embedding_api_url", mode="before")
+    @field_validator("embedding_api_url", "llm_api_url", mode="before")
     @classmethod
     def _validate_embedding_api_url(cls, value: object) -> str | None:
         if value is None:
@@ -268,7 +291,7 @@ class Settings(BaseSettings):
             return None
         return _validate_http_base_url(value)
 
-    @field_validator("embedding_api_key", mode="before")
+    @field_validator("embedding_api_key", "llm_api_key", mode="before")
     @classmethod
     def _validate_embedding_api_key(cls, value: object) -> SecretStr | None:
         return _validate_optional_secret(value)

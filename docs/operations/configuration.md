@@ -44,6 +44,19 @@ cp .env.example .env
 | `EULE_EMBEDDING_BATCH_SIZE`                                                                                             | Maximum texts sent per provider embedding request (default 64)                                                                                                                                                               |
 | `EULE_RETRIEVAL_*`                                                                                                      | `top_k`, RRF `k` (default 60), per-source limits                                                                                                                                                                             |
 
+## Chat completions
+
+Chat is optional and independent of embeddings. Set `EULE_LLM_PROVIDER=openai_compatible` (the default), `EULE_LLM_API_URL` (the base URL including any version prefix), `EULE_LLM_MODEL` and `EULE_LLM_API_KEY`. Keep the key in the local environment. Only configure a trusted service because it receives messages and tool definitions. Missing URL, model or key fails on the first chat call with HTTP 503 (`llm_not_configured`). Provider failures return HTTP 502 (`upstream_error`) without upstream content.
+
+| Variable                      | Default | Meaning                                                                                                             |
+| ----------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| `EULE_LLM_TIMEOUT_SECONDS`    | 30      | Positive timeout per HTTP operation                                                                                 |
+| `EULE_LLM_MAX_OUTPUT_TOKENS`  | 1024    | Positive output token budget sent as `max_tokens`                                                                   |
+| `EULE_LLM_MAX_RESPONSE_BYTES` | 1048576 | Positive decoded response size limit                                                                                |
+| `EULE_LLM_MAX_RETRIES`        | 2       | Additional attempts (0–5) for timeouts, HTTP 429 and 5xx only, starting with a 250 ms delay and doubling each retry |
+
+Run `uv run pytest tests/test_llm.py` from `backend/` to exercise tool calls and responses offline.
+
 ## Embedding spaces
 
 `EULE_EMBEDDING_SPACES` is a JSON object that declares named vector spaces. Each entry needs `provider`, `model`, `dims` and `modalities`; `version` is optional and defaults to `"1"`. Unknown fields are rejected. Space names must match `[a-z][a-z0-9_]*` (at most 32 characters) because they become property and index names (`emb_<space>`, `vec_<label>_<space>`); dimensions must be integers between 1 and 4096 and modalities a non-empty, duplicate-free subset of `["text", "image"]`.
