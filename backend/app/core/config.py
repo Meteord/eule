@@ -47,6 +47,9 @@ DEFAULT_EMBEDDING_BATCH_SIZE = 64
 DEFAULT_LLM_TIMEOUT_SECONDS = 60.0
 DEFAULT_LLM_MAX_OUTPUT_TOKENS = 1024
 DEFAULT_LLM_MAX_RETRIES = 2
+DEFAULT_RETRIEVAL_TOP_K = 10
+DEFAULT_RETRIEVAL_RRF_K = 60
+DEFAULT_RETRIEVAL_OVERFETCH_FACTOR = 4
 
 _NEO4J_URI_SCHEMES = frozenset({"bolt", "bolt+s", "bolt+ssc", "neo4j", "neo4j+s", "neo4j+ssc"})
 _S3_ENDPOINT_SCHEMES = frozenset({"http", "https"})
@@ -225,6 +228,9 @@ class Settings(BaseSettings):
     llm_max_retries: int = Field(default=DEFAULT_LLM_MAX_RETRIES, ge=0, le=10)
     llm_supports_tools: bool | None = Field(default=None)
     llm_supports_structured_output: bool | None = Field(default=None)
+    retrieval_top_k: int = Field(default=DEFAULT_RETRIEVAL_TOP_K, ge=1, le=100)
+    retrieval_rrf_k: int = Field(default=DEFAULT_RETRIEVAL_RRF_K, ge=1)
+    retrieval_overfetch_factor: int = Field(default=DEFAULT_RETRIEVAL_OVERFETCH_FACTOR, ge=1, le=20)
 
     @field_validator("blob_backend", mode="before")
     @classmethod

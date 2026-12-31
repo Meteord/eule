@@ -14,7 +14,14 @@ from app.api.jobs import router as jobs_router
 from app.api.notes import router as notes_router
 from app.api.papers import router as papers_router
 from app.api.ratings import router as ratings_router
-from app.core.config import Settings, get_settings
+from app.api.search import router as search_router
+from app.core.config import (
+    DEFAULT_RETRIEVAL_OVERFETCH_FACTOR,
+    DEFAULT_RETRIEVAL_RRF_K,
+    DEFAULT_RETRIEVAL_TOP_K,
+    Settings,
+    get_settings,
+)
 from app.graph.categories import CategoriesRepository, CategoryRepositoryProtocol
 from app.graph.content import ContentRepository, ContentRepositoryProtocol
 from app.graph.driver import GraphClient, Neo4jClient
@@ -25,6 +32,8 @@ from app.graph.schema import apply_schema
 from app.llm.service import LLMService
 from app.search.factory import build_embedding_service
 from app.search.registry import EmbeddingSpaceRegistry, parse_embedding_spaces
+from app.search.repository import Neo4jSearchRepository
+from app.search.retrieval import SearchService
 from app.search.service import EmbeddingService
 from app.search.store import Neo4jVectorStore
 from app.storage import BlobStore, create_blob_store
@@ -60,6 +69,7 @@ def create_app(
     blob_store: BlobStore | None = None,
     embedding_service: EmbeddingService | None = None,
     llm_service: LLMService | None = None,
+    search_service: SearchService | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -123,6 +133,28 @@ def create_app(
                     client.close()
                     raise
 
+        resolved_search_service = search_service
+        if resolved_search_service is None:
+            resolved_search_service = SearchService(
+                repository=Neo4jSearchRepository(client),
+                embedding_service=resolved_embedding_service,
+                rrf_k=(
+                    resolved_settings.retrieval_rrf_k
+                    if resolved_settings is not None
+                    else DEFAULT_RETRIEVAL_RRF_K
+                ),
+                overfetch_factor=(
+                    resolved_settings.retrieval_overfetch_factor
+                    if resolved_settings is not None
+                    else DEFAULT_RETRIEVAL_OVERFETCH_FACTOR
+                ),
+                default_top_k=(
+                    resolved_settings.retrieval_top_k
+                    if resolved_settings is not None
+                    else DEFAULT_RETRIEVAL_TOP_K
+                ),
+            )
+
         app.state.neo4j = client
         app.state.papers_repository = papers_repository or PapersRepository(client)
         app.state.notes_repository = notes_repository or NotesRepository(client)
@@ -135,6 +167,7 @@ def create_app(
         app.state.embedding_registry = embedding_registry
         app.state.embedding_service = resolved_embedding_service
         app.state.llm_service = resolved_llm_service
+        app.state.search_service = resolved_search_service
         try:
             yield
         finally:
@@ -158,6 +191,7 @@ def create_app(
     app.include_router(notes_router, prefix=API_V1_PREFIX)
     app.include_router(categories_router, prefix=API_V1_PREFIX)
     app.include_router(ratings_router, prefix=API_V1_PREFIX)
+    app.include_router(search_router, prefix=API_V1_PREFIX)
     return app
 
 

@@ -9,13 +9,27 @@ Search is the main way you use Eule. One endpoint searches papers, notes, figure
 
 `GET /api/v1/search`
 
-| Parameter | Values                                                                    |
-| --------- | ------------------------------------------------------------------------- |
-| `q`       | the query text                                                            |
-| `mode`    | `hybrid` (default), `keyword`, `semantic`                                 |
-| `types`   | `paper`, `note`, `figure`                                                 |
-| filters   | category (including descendants), year range, author, paper, section kind |
-| `debug`   | `true` returns the per-source ranks and scores used for tuning            |
+| Parameter      | Values                                                                                                            |
+| -------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `q`            | the query text (treated as literal search text, never raw Lucene syntax)                                          |
+| `mode`         | `hybrid` (default), `keyword`, `semantic`                                                                         |
+| `types`        | subset of `paper`, `note`, `figure` (comma-separated or repeated; default all)                                    |
+| `top_k`        | number of fused hits to return (default `EULE_RETRIEVAL_TOP_K`, max 100)                                          |
+| `category`     | category id, including all descendant categories                                                                  |
+| `year_from`    | minimum paper year (inclusive)                                                                                    |
+| `year_to`      | maximum paper year (inclusive)                                                                                    |
+| `author`       | case-insensitive author name substring                                                                            |
+| `paper_id`     | restrict results to one paper and notes/figures attached to it                                                    |
+| `section_kind` | restrict to a section kind: `abstract`, `introduction`, `methods`, `results`, `discussion`, `references`, `other` |
+| `debug`        | `true` returns the per-source ranks and scores used for tuning                                                    |
+
+The response is `{"query", "mode", "top_k", "total", "hits"}`. Each hit has a
+discriminated `type` (`paper`, `note`, `figure`), `id`, fused RRF `score`,
+`snippet`, typed `payload` (paper context, section/chunk context for chunk
+hits, note title/kind, or figure caption/image URL) and `debug` with each
+contributing source's rank, raw score and RRF contribution when `debug=true`.
+Embedding failures return the standard `502` error envelope instead of falling
+back to keyword search.
 
 The `/` page of the SPA offers the query input, mode, type and filter controls, and result cards for papers, notes and figures (with thumbnails).
 

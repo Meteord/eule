@@ -34,6 +34,7 @@ from app.llm.errors import (
     LLMUpstreamError,
     LLMUsageLimitError,
 )
+from app.search.retrieval import QueryEmbeddingError
 
 logger = logging.getLogger(__name__)
 
@@ -203,6 +204,10 @@ def register_error_handlers(app: FastAPI) -> None:
         _: Request, exc: RatingTargetNotFoundError
     ) -> JSONResponse:
         return error_response(404, "not_found", str(exc), exc.details)
+
+    @app.exception_handler(QueryEmbeddingError)
+    async def _handle_query_embedding_error(_: Request, exc: QueryEmbeddingError) -> JSONResponse:
+        return error_response(502, "embedding_error", str(exc), exc.details)
 
     @app.exception_handler(Exception)
     async def _handle_unexpected_error(_: Request, exc: Exception) -> JSONResponse:
