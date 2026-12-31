@@ -572,7 +572,12 @@ class PapersRepository:
         first_author: str | None = None,
         limit: int = 10,
     ) -> builtins.list[PaperRecord]:
-        """Suggest potentially duplicate papers; never used by upsert/merge."""
+        """Suggest potentially duplicate papers; never used by upsert/merge.
+
+        Fuzzy candidates are suggestions only. They never create, update or
+        merge papers; merging a stub is an explicit manual maintenance call to
+        ``app.graph.merge.PaperMergeRepository.merge_stub`` (ADR 0016).
+        """
 
         normalized_title = _clean_text(title)
         if normalized_title is None:

@@ -39,4 +39,5 @@ Failures set `status = 'failed'` and `ingest_error`; the paper can be retried. J
 
 - Scanned or unusual PDFs take the Mistral OCR fallback; that sends the rendered pages to the Mistral API. Normal papers stay local at GROBID.
 - Citation edges are only extracted on the GROBID path for now. OCR-parsed papers get them once an LLM reference extractor is added.
+- Unresolved references become stub papers (`status = 'stub'`). Matching a stub to an existing paper is an explicit maintenance merge, never automatic; fuzzy candidates are suggestions only ([Papers](./papers.md#identity-and-duplicates)).
 - Parsing details are in [ADR 0008](../adr/0008-pdf-extraction-pipeline.md); storage layout is in [Operations → Local stack](../operations/local-stack.md).
