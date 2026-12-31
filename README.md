@@ -23,7 +23,7 @@
 
 Eule stores papers and their metadata in a Neo4j knowledge graph, parses PDFs into sections, chunks and figures, and lets you add notes, annotations, categories and ratings. Everything is searchable through hybrid full-text and vector retrieval, including figures by both caption and visual content. See the [documentation site](https://meteord.github.io/eule/) for the user guide, operations and architecture.
 
-> **Status:** foundation. The architecture and ADRs are in place; the backend and frontend are being scaffolded. See [AGENTS.md](AGENTS.md) for conventions and commands.
+> **Status:** foundation. The architecture and ADRs are in place; the backend foundation is being built and the frontend is not yet scaffolded. See [AGENTS.md](AGENTS.md) for conventions and commands.
 
 ## Documentation
 
