@@ -18,7 +18,7 @@ backend/                 uv project: FastAPI app, worker, tests, evals
   app/search/            embedding spaces, providers, retrieval, fusion (to be added)
   app/workers/           queue consumer / job definitions (to be added)
   tests/
-  evals/                 retrieval evaluation queries and runner (to be added)
+  evals/                 retrieval evaluation corpus, metrics and opt-in runner
 docs/                    this documentation site (architecture.md, adr/, guide/, operations/, development/)
 infra/compose.yaml       Podman compose stack: neo4j + rustfs + grobid
 .env.example             documented environment variables

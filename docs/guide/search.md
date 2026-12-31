@@ -46,4 +46,4 @@ Figures are indexed twice: caption plus OCR text in the text space, and the figu
 
 ## Retrieval quality
 
-Retrieval quality is evaluated with a seed query set in `backend/evals/` (expected papers, sections and figures; optional filters and graded relevance). The runner computes recall@k, MRR and nDCG@10 per modality. Any change to chunking, indexes, fusion or embedding models is measured against it. Details are in [ADR 0009](../adr/0009-embedding-spaces-and-hybrid-retrieval.md) and [ADR 0010](../adr/0010-multimodal-figure-retrieval.md).
+Retrieval quality is evaluated with a seed corpus and query set in `backend/evals/` (expected papers, sections, notes and figures; optional filters and graded relevance). The opt-in runner seeds the corpus and computes recall@k, MRR and nDCG@10 per mode and result type. Any change to chunking, indexes, fusion or embedding models is measured against it. Details are in [ADR 0009](../adr/0009-embedding-spaces-and-hybrid-retrieval.md), [ADR 0010](../adr/0010-multimodal-figure-retrieval.md) and [Retrieval evaluation](../development/retrieval-evaluation.md).

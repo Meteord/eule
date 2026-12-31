@@ -40,4 +40,4 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 python-version = "3.12"
 
 [tool.ty.src]
-include = ["app", "tests"]
+include = ["app", "evals", "tests"]

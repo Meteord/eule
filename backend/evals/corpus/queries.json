@@ -1,0 +1,435 @@
+{
+  "version": "1",
+  "description": "Hand-curated retrieval evaluation queries for the version 1 corpus. Expected targets reference stable corpus keys; the runner resolves them to graph UUIDs after seeding. relevance is optional graded relevance (default 1).",
+  "queries": [
+    {
+      "id": "passage-transformer-scaling",
+      "query": "scale dot products by the square root of the key dimension before applying softmax",
+      "result_type": "paper",
+      "category": "passage",
+      "expected": [
+        {
+          "paper": "attention-is-all-you-need",
+          "section": "scaled-dot-product-attention",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "passage-transformer-encoder-layers",
+      "query": "encoder stack of six identical layers with multi-head self-attention and position-wise feed-forward network",
+      "result_type": "paper",
+      "category": "passage",
+      "expected": [
+        {
+          "paper": "attention-is-all-you-need",
+          "section": "model-architecture",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "passage-transformer-results-bleu",
+      "query": "28.4 BLEU English to German WMT 2014 state of the art",
+      "result_type": "paper",
+      "category": "passage",
+      "expected": [
+        {
+          "paper": "attention-is-all-you-need",
+          "section": "results",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "passage-bert-mlm",
+      "query": "masked language model randomly masks 15 percent of WordPiece tokens",
+      "result_type": "paper",
+      "category": "passage",
+      "expected": [
+        {
+          "paper": "bert-pretraining",
+          "section": "pre-training-bert",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "passage-bert-finetuning",
+      "query": "fine-tuning swaps inputs and outputs and fine-tunes all parameters end to end",
+      "result_type": "paper",
+      "category": "passage",
+      "expected": [
+        {
+          "paper": "bert-pretraining",
+          "section": "fine-tuning-bert",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "passage-dpr-inner-product",
+      "query": "inner product similarity between question and passage vectors decomposable search",
+      "result_type": "paper",
+      "category": "passage",
+      "expected": [
+        {
+          "paper": "dense-passage-retrieval",
+          "section": "dense-passage-retriever",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "passage-dpr-inbatch",
+      "query": "reuse negative examples already in the batch to train the encoders",
+      "result_type": "paper",
+      "category": "passage",
+      "expected": [
+        {
+          "paper": "dense-passage-retrieval",
+          "section": "training",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "passage-colbert-maxsim",
+      "query": "sum of maximum cosine similarity operators between query and document embeddings",
+      "result_type": "paper",
+      "category": "passage",
+      "expected": [
+        {
+          "paper": "colbert",
+          "section": "colbert-architecture",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "passage-colbert-indexing",
+      "query": "documents encoded offline once and query encoded at run time",
+      "result_type": "paper",
+      "category": "passage",
+      "expected": [
+        {
+          "paper": "colbert",
+          "section": "introduction",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "paper-transformer",
+      "query": "Transformer sequence transduction architecture based solely on attention mechanisms",
+      "result_type": "paper",
+      "category": "paper",
+      "expected": [
+        {
+          "paper": "attention-is-all-you-need",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "paper-bert",
+      "query": "deep bidirectional transformer pretraining for language understanding",
+      "result_type": "paper",
+      "category": "paper",
+      "expected": [
+        {
+          "paper": "bert-pretraining",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "paper-dense-retrieval",
+      "query": "dense retrieval for open-domain question answering",
+      "result_type": "paper",
+      "category": "paper",
+      "expected": [
+        {
+          "paper": "dense-passage-retrieval",
+          "relevance": 3
+        },
+        {
+          "paper": "colbert",
+          "relevance": 2
+        }
+      ]
+    },
+    {
+      "id": "note-multihead-subspaces",
+      "query": "different representation subspaces at different positions",
+      "result_type": "note",
+      "category": "note",
+      "expected": [
+        {
+          "note": "note-attention-multihead",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "note-scaled-dot-products",
+      "query": "softmax saturation tiny gradients key dimension",
+      "result_type": "note",
+      "category": "note",
+      "expected": [
+        {
+          "note": "note-attention-scaling",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "note-bert-bidirectional",
+      "query": "fuse left and right context in every layer",
+      "result_type": "note",
+      "category": "note",
+      "expected": [
+        {
+          "note": "note-bert-bidirectionality",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "note-inbatch-negatives",
+      "query": "in-batch negatives efficient training no extra memory",
+      "result_type": "note",
+      "category": "note",
+      "expected": [
+        {
+          "note": "note-dpr-inbatch-negatives",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "note-colbert-late-interaction",
+      "query": "MaxSim late interaction enables offline indexing",
+      "result_type": "note",
+      "category": "note",
+      "expected": [
+        {
+          "note": "note-colbert-late-interaction",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "figure-caption-transformer-architecture",
+      "query": "Transformer model architecture diagram",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "expected": [
+        {
+          "figure": "transformer-architecture",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "figure-caption-transformer-attention",
+      "query": "multi-head attention consists of several attention layers running in parallel",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "expected": [
+        {
+          "figure": "transformer-attention",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "figure-caption-dpr-accuracy",
+      "query": "retriever top-k accuracy with different numbers of training examples",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "expected": [
+        {
+          "figure": "dpr-topk-accuracy",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "figure-caption-colbert-architecture",
+      "query": "general architecture of ColBERT given a query and document",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "expected": [
+        {
+          "figure": "colbert-architecture",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "figure-visual-transformer-architecture",
+      "query": "two column encoder and decoder blocks connected by arrows with add and norm layers and feed forward boxes",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "expected": [
+        {
+          "figure": "transformer-architecture",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "figure-visual-transformer-attention",
+      "query": "three linear projections of V K Q feeding stacked purple scaled dot-product attention boxes and a concat layer",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "expected": [
+        {
+          "figure": "transformer-attention",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "figure-visual-dpr-chart",
+      "query": "line chart plotting top k accuracy against number of retrieved passages with colored curves for BM25 and training sizes",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "expected": [
+        {
+          "figure": "dpr-topk-accuracy",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "figure-visual-colbert",
+      "query": "blue document encoder and green query encoder tokens connected to MaxSim operators and a score square",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "expected": [
+        {
+          "figure": "colbert-architecture",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "filter-year-2020",
+      "query": "dense passage retrieval question answering",
+      "result_type": "paper",
+      "category": "filter",
+      "filters": {
+        "year_from": 2020,
+        "year_to": 2020
+      },
+      "expected": [
+        {
+          "paper": "dense-passage-retrieval",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "filter-author-devlin",
+      "query": "bidirectional transformer language representation",
+      "result_type": "paper",
+      "category": "filter",
+      "filters": {
+        "author": "Devlin"
+      },
+      "expected": [
+        {
+          "paper": "bert-pretraining",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "filter-category-transformers",
+      "query": "masked language model pretraining",
+      "result_type": "paper",
+      "category": "filter",
+      "filters": {
+        "category": "transformers"
+      },
+      "expected": [
+        {
+          "paper": "bert-pretraining",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "filter-section-results",
+      "query": "GLUE benchmark average accuracy improvement",
+      "result_type": "paper",
+      "category": "filter",
+      "filters": {
+        "section_kind": "results"
+      },
+      "expected": [
+        {
+          "paper": "bert-pretraining",
+          "section": "results",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "filter-paper-dpr",
+      "query": "inner product similarity of question and passage vectors",
+      "result_type": "paper",
+      "category": "filter",
+      "filters": {
+        "paper": "dense-passage-retrieval"
+      },
+      "expected": [
+        {
+          "paper": "dense-passage-retrieval",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "filter-figure-paper",
+      "query": "model architecture diagram",
+      "result_type": "figure",
+      "category": "filter",
+      "requires_visual": false,
+      "filters": {
+        "paper": "attention-is-all-you-need"
+      },
+      "expected": [
+        {
+          "figure": "transformer-architecture",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "filter-note-category-retrieval",
+      "query": "MaxSim offline document indexing",
+      "result_type": "note",
+      "category": "filter",
+      "filters": {
+        "category": "retrieval"
+      },
+      "expected": [
+        {
+          "note": "note-colbert-late-interaction",
+          "relevance": 1
+        }
+      ]
+    }
+  ]
+}
