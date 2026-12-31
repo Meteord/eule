@@ -176,6 +176,14 @@ class PaperRepositoryProtocol(Protocol):
 
     def upsert(self, data: PaperUpsertInput) -> PaperUpsertResult: ...
 
+    def find_references(
+        self, references: Sequence[PaperStubInput]
+    ) -> tuple[PaperRecord | None, ...]: ...
+
+    def apply_automatic_metadata(
+        self, paper_id: str, data: PaperUpsertInput
+    ) -> PaperRecord | None: ...
+
     def update_manual_metadata(
         self, paper_id: str, changes: Mapping[str, Any]
     ) -> PaperRecord | None: ...
@@ -765,6 +773,42 @@ class PapersRepository:
             {"id": existing["id"], "updates": updates},
         )
         return PaperUpsertResult(paper=_record_from_node(rows[0]["paper"]), created=False)
+
+    def apply_automatic_metadata(self, paper_id: str, data: PaperUpsertInput) -> PaperRecord | None:
+        """Apply automatic metadata to one specific paper, preserving user data.
+
+        Unlike :meth:`upsert` this never creates a paper or switches to a
+        different identifier match: parsed metadata for an uploaded/URL paper
+        must update that paper in place. Canonical identifiers are filled only
+        when missing, and conflicting identifiers owned by another paper raise
+        :class:`PaperConflictError`.
+        """
+
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ValueError("paper_id must not be blank")
+        normalized_paper_id = paper_id.strip()
+        normalized = _normalize_upsert_input(data)
+
+        def work(tx: GraphTransaction) -> PaperRecord | None:
+            rows = tx.run(_GET_PAPER_QUERY, {"id": normalized_paper_id})
+            if not rows:
+                return None
+            existing = dict(rows[0]["paper"])
+            conflicts: dict[str, str] = {}
+            for identifier in IDENTIFIER_FIELDS:
+                value = getattr(normalized, identifier)
+                if value is None:
+                    continue
+                matches = tx.run(_LOOKUP_QUERIES[identifier], {"value": value})
+                for row in matches:
+                    owner_id = str(row["paper"]["id"])
+                    if owner_id != normalized_paper_id:
+                        conflicts[f"{identifier}={value}"] = owner_id
+            if conflicts:
+                raise PaperConflictError(conflicts)
+            return self._update_in_transaction(tx, existing, normalized).paper
+
+        return self._client.run_write(work)
 
     def update_manual_metadata(
         self, paper_id: str, changes: Mapping[str, Any]

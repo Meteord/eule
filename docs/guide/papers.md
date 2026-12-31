@@ -29,7 +29,9 @@ A paper's `status` reflects the furthest ingestion stage reached:
 
 `stub` → `queued` → `fetching` → `parsing` → `embedding` → `ready`
 
-Failures set `status = 'failed'` and store the reason in `ingest_error`. A failed or partial paper can be retried with `POST /api/v1/papers/{id}/reingest`.
+The parse and structure stages both run while the paper is `parsing`; the operational job record exposes the finer stage names (`parse`, `structure`). Metadata-only identifier papers (no PDF) skip parse and structure and go straight to `ready` with no `pdf_blob`.
+
+Permanent failures set `status = 'failed'` and store the reason in `ingest_error`. A terminal embedding failure after successful structure or metadata-only resolution keeps the paper `ready` and records the specific error on the job; the missing vectors are repaired by the embedding backfill job. A failed or partial paper can be retried with `POST /api/v1/papers/{id}/reingest`, which reuses an active job if present or queues a fresh run; re-ingest preserves notes, categories, ratings, manual citations and manual metadata.
 
 ## Structure
 

@@ -153,7 +153,7 @@ Intake (`POST /api/v1/papers/ingest`) persists just enough for a worker to resum
 
 ### Pipeline
 
-Each stage is a job step with recorded status and error; the paper's `status` reflects the furthest stage reached. Jobs are idempotent: re-running a paper replaces its derived subgraph and reuses unchanged blobs.
+Each stage is a job step with recorded stage, attempt count and error in the operational job record; the paper's `status` reflects the furthest stage reached (`queued` → `fetching` → `parsing` → `embedding` → `ready`). The structure stage runs while the paper is `parsing` because the paper status vocabulary has no separate structuring value, while the job record exposes the `structure` stage. Jobs are idempotent: re-running a paper replaces its derived subgraph and reuses unchanged blobs. Blobs (the PDF and figure crops) are always stored before graph references point at them.
 
 1. **resolve** — determine identity, find or create the `Paper` (upsert), merge automatic metadata into `auto_*` without overwriting non-empty fields with empty ones; refresh effective fields only where not listed in `manual_fields` (ADR 0016).
 2. **fetch** — download the PDF if necessary, store it in the blob store keyed by SHA-256, record `pdf_blob` (ADR 0019).
@@ -162,7 +162,9 @@ Each stage is a job step with recorded status and error; the paper's `status` re
 5. **embed** — compute vectors through the registry/provider boundary for every registered space: chunks with paper title and section context, paper title+abstract, figure captions/OCR text (text spaces), figure crops (image spaces), and note title+body. Notes are embedded best-effort by the API after write; an idempotent backfill job repairs missing or stale vectors when a space is added.
 6. **finalize** — set `status = 'ready'`. Citations already point at stable paper or stub identities from the structure stage, so a stub later ingested for real keeps its incoming and outgoing edges.
 
-Failures set `status = 'failed'` and `ingest_error`; the same paper can be retried with `POST /papers/{id}/reingest`. The worker runs a small number of jobs concurrently (2–4); API requests never perform extraction inline (ADR 0007).
+Metadata-only identifier records (no open-access PDF and no previously stored `pdf_blob`) skip fetch, parse and structure; they still embed the paper metadata through configured text spaces and finalize as `ready` without a `pdf_blob`. Parsed document metadata is applied to the existing paper with the automatic/manual field rules so manual corrections are never overwritten and automatic metadata does not create a duplicate paper.
+
+Transient failures retry the same job with bounded exponential backoff; permanent failures stop immediately and set `status = 'failed'` with a useful `ingest_error`. The exception is the embed stage after metadata and structure are complete: a terminal embedding failure records the error on the job (`last_error`) but leaves the paper `ready`, with missing vectors repaired by the embedding backfill job rather than marking structured content failed. The same paper can be retried with `POST /papers/{id}/reingest`. The worker runs a small number of jobs concurrently (2–4); API requests never perform extraction inline (ADR 0007).
 
 ### Job runtime
 
@@ -172,7 +174,7 @@ API and worker share a `JobService` backed by SQLite at `EULE_QUEUE_DB_PATH`, wh
 - **Retries:** the worker executes the Huey task `app.workers.huey.run_ingest_job`. Transient failures (`TransientJobError`, `TimeoutError`, `ConnectionError`) retry with bounded exponential backoff and `next_attempt_at`; permanent failures (`PermanentJobError`, unknown errors) stop immediately with `last_error`. Attempts increment when a run starts, so a crash consumes an attempt and the bound cannot loop forever.
 - **Recovery:** a crashed worker leaves a `running` job orphaned. Recovery resets stale running jobs (or marks them failed when attempts are exhausted), reschedules active jobs, and re-enqueues papers whose graph status is still pending (`queued`, `fetching`, `parsing`, `embedding`). Losing the queue database thus only requires re-enqueueing incomplete papers; graph data stays intact.
 - **SQLite sharing:** API and worker open short transactions with `BEGIN IMMEDIATE`, WAL mode and a busy timeout, so both processes can read and write the shared file without long lock holds. Connections are per operation.
-- **Handler contract:** the worker calls a `JobHandler` with the running job record and updates its stage via the service. The default handler is a no-op placeholder; actual stage orchestration is wired in a later pipeline issue.
+- **Handler contract:** the worker calls a `JobHandler` with the running job record and updates its stage via the service. The default `IngestionJobHandler` orchestrates resolve, fetch, parse, structure, embed and finalize, recording each stage and classifying stage-specific failures as transient or permanent. Retries re-run the idempotent stages in order (so OCR may run again) within the same job; crash recovery resets the stage to `resolve`, and a new reingest job starts from `resolve`. Per-paper exclusivity comes from the job runtime's single active job record and transactional claim. Embedding backfill jobs share the same runtime and handler dispatch.
 
 **Known gap:** references are only parsed from GROBID output. On the Mistral OCR path citation edges are missing until an LLM-based reference extractor is added.
 
@@ -202,7 +204,7 @@ The multimodal model may share a provider and API key with the text model; the s
 - Structure-aware chunking: split within section boundaries on paragraph/sentence units; target 400–700 tokens with 10–15 % overlap; never cross a section boundary; merge tiny trailing fragments. Defaults are 500 target tokens and 75 overlap tokens (`EULE_CHUNK_TARGET_TOKENS`, `EULE_CHUNK_OVERLAP_TOKENS`, overlap must be smaller than target). Each chunk records its token count and section-relative `char_start`/`char_end` span; chunks with overlap are not a canonical copy of the section, so spans drive unique reconstruction and later evidence-quote mapping. OCR Markdown is split on headings when present, otherwise by paragraph windows.
 - Chunk embedding input = paper title + section path + chunk text, so a passage is embedded with its context; stored `Chunk.text` stays clean.
 - `Paper` vector = title + abstract. `Note` vector = title + body. `Figure` text vector = caption + OCR text. `Figure` image vector = the crop itself.
-- Embedding failures are retried by the worker. A paper may be `ready` with some vectors missing and is repaired by a backfill job.
+- The ingestion worker embeds every configured space for the paper, its chunks and its figures (caption/OCR text in text spaces and figure crops in image-capable spaces when a corresponding provider is available). Embedding failures are retried by the worker; after a terminal embedding failure the paper remains `ready` with the specific error visible on the job, missing vectors are repaired by the idempotent backfill job, and re-ingesting rewrites vectors through the same service.
 
 ### Search
 
@@ -232,7 +234,7 @@ Conventions in ADR 0015. Base path `/api/v1`, JSON, OpenAPI generated by FastAPI
 
 - **Ingestion**
     - `POST /api/v1/papers/ingest` — multipart PDF (field `file`, optional metadata fields such as `doi`, `arxiv_id`, `openalex_id`, `title`, `venue`, `year`, `abstract`), multipart `url`/`identifier` fields, or JSON `{source: "url" | "identifier", value}`. Validates URLs/identifiers/PDF streams, creates or reuses exactly one Paper, streams uploads into the blob store and enqueues one active ingestion job through `JobService`; returns `202` with `{paper_id, job_id, status}`. Slow metadata and PDF fetching happen in the worker. Invalid input uses the validation error envelope; oversized uploads return `413` with the same envelope shape.
-    - `POST /api/v1/papers/{id}/reingest`
+    - `POST /api/v1/papers/{id}/reingest` — reuses the paper's active ingestion job if one exists; otherwise enqueues a fresh run, sets the paper to `queued` (clearing `ingest_error`) and returns `202` with `{paper_id, job_id, status}`. A missing paper returns the `404` envelope. Re-ingest preserves notes, categories, ratings, manual citations and manual metadata through the established metadata and structure writers.
     - `GET /api/v1/jobs/{id}` — operational job record: `{id, paper_id, stage, state, attempt_count, max_attempts, last_error, created_at, updated_at, started_at, finished_at, next_attempt_at}`; `404` envelope if missing. Internal enqueue goes through `JobService.enqueue_ingestion` and reuses an active job for the same paper.
 - **Papers**
     - `GET /api/v1/papers` — paginated list envelope `{"items": [...], "limit", "offset", "total"}` with `limit`/`offset` (default 20, max 100); filters `status`, `year` and `category` (a category UUID, including all descendant categories); invalid query parameters return the 422 error envelope. Items include `category_ids` and the acting user's `rating` (`null` when unrated).

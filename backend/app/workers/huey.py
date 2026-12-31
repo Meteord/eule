@@ -98,7 +98,7 @@ def set_embedding_backfill_handler(handler: JobHandler | None) -> None:
 
 
 @lru_cache(maxsize=1)
-def _default_ingest_runtime() -> tuple[Settings, Any, Any, Any]:
+def _default_ingest_runtime() -> tuple[Settings, Any, Any, Any, Any]:
     """Lazily build graph/storage/HTTP resources for the real worker process."""
 
     from app.graph.driver import Neo4jClient
@@ -110,6 +110,7 @@ def _default_ingest_runtime() -> tuple[Settings, Any, Any, Any]:
     client = Neo4jClient.from_settings(settings)
     return (
         settings,
+        client,
         PapersRepository(client),
         create_blob_store(settings),
         UrllibHttpClient(),
@@ -119,13 +120,14 @@ def _default_ingest_runtime() -> tuple[Settings, Any, Any, Any]:
 def _default_handler_for(service: JobService) -> JobHandler:
     from app.ingest.runtime import build_ingestion_handler
 
-    settings, papers_repository, blob_store, http = _default_ingest_runtime()
+    settings, client, papers_repository, blob_store, http = _default_ingest_runtime()
     return build_ingestion_handler(
         settings=settings,
         papers_repository=papers_repository,
         blob_store=blob_store,
         job_service=service,
         http=http,
+        graph_client=client,
     )
 
 

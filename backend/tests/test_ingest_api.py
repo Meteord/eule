@@ -450,3 +450,118 @@ def test_reingesting_after_terminal_failure_creates_new_job_and_requeues(
     assert paper.status == "queued"
     assert paper.ingest_error is None
     assert len(job_service.store.list_active()) == 1
+
+
+def test_reingest_missing_paper_returns_404_envelope(
+    blob_store: FilesystemBlobStore, job_service: JobService
+) -> None:
+    repository = FakePapersRepository()
+
+    with _client(repository, blob_store, job_service) as client:
+        response = client.post("/api/v1/papers/missing-paper/reingest")
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "error": {
+            "code": "not_found",
+            "message": "Paper not found",
+            "details": {"id": "missing-paper"},
+        }
+    }
+    assert repository.papers == {}
+    assert job_service.store.list_active() == []
+
+
+def test_reingest_reuses_active_job_without_resetting_paper_status(
+    blob_store: FilesystemBlobStore, job_service: JobService
+) -> None:
+    paper = make_paper_record(
+        paper_id="active-paper",
+        source="url",
+        status="fetching",
+        external_ids={"source_url": "https://example.org/paper.pdf"},
+    )
+    repository = FakePapersRepository([paper])
+    existing = job_service.enqueue_ingestion(paper.id)
+
+    with _client(repository, blob_store, job_service) as client:
+        response = client.post(f"/api/v1/papers/{paper.id}/reingest")
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body == {
+        "paper_id": paper.id,
+        "job_id": existing.job.id,
+        "status": "fetching",
+    }
+    assert len(job_service.store.list_active()) == 1
+    assert repository.papers[paper.id].status == "fetching"
+
+
+def test_reingest_after_terminal_failure_creates_fresh_job_and_clears_error(
+    blob_store: FilesystemBlobStore, job_service: JobService
+) -> None:
+    paper = make_paper_record(
+        paper_id="failed-paper",
+        source="identifier",
+        doi="10.1000/retry",
+        status="failed",
+        ingest_error="upstream returned HTTP 500",
+    )
+    repository = FakePapersRepository([paper])
+    first_job = job_service.enqueue_ingestion(paper.id).job
+    job_service.store.start_attempt(first_job.id, now=datetime(2026, 3, 1, 10, 0, tzinfo=UTC))
+    job_service.store.mark_failed(
+        first_job.id,
+        error="upstream returned HTTP 500",
+        now=datetime(2026, 3, 1, 10, 1, tzinfo=UTC),
+    )
+
+    with _client(repository, blob_store, job_service) as client:
+        response = client.post(f"/api/v1/papers/{paper.id}/reingest")
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["paper_id"] == paper.id
+    assert body["job_id"] != first_job.id
+    assert body["status"] == "queued"
+    reingested = repository.papers[paper.id]
+    assert reingested.status == "queued"
+    assert reingested.ingest_error is None
+    assert len(job_service.store.list_active()) == 1
+
+
+def test_reingest_ready_paper_starts_a_fresh_job(
+    blob_store: FilesystemBlobStore, job_service: JobService
+) -> None:
+    paper = make_paper_record(
+        paper_id="ready-paper",
+        source="upload",
+        status="ready",
+        pdf_blob="a" * 64,
+    )
+    repository = FakePapersRepository([paper])
+
+    with _client(repository, blob_store, job_service) as client:
+        response = client.post(f"/api/v1/papers/{paper.id}/reingest")
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["paper_id"] == paper.id
+    assert body["status"] == "queued"
+    job = job_service.get_job(body["job_id"])
+    assert job is not None
+    assert job.stage == "resolve"
+    assert job.state == "queued"
+    assert repository.papers[paper.id].status == "queued"
+
+
+def test_openapi_documents_reingest_endpoint(
+    blob_store: FilesystemBlobStore, job_service: JobService
+) -> None:
+    with _client(FakePapersRepository(), blob_store, job_service) as client:
+        schema = client.get("/openapi.json").json()
+
+    operation = schema["paths"]["/api/v1/papers/{paper_id}/reingest"]["post"]
+    assert "202" in operation["responses"]
+    assert "404" in operation["responses"]

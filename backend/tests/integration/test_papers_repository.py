@@ -500,3 +500,53 @@ def test_concurrent_upserts_do_not_create_duplicate_papers(
     assert len(ids) == 1
     assert sum(created for _, created in results) == 1
     assert repository.list(limit=100).total == 1
+
+
+def test_apply_automatic_metadata_updates_by_id_without_duplicating_or_overwriting_manual(
+    repository: PapersRepository,
+) -> None:
+    paper = repository.upsert(
+        PaperUpsertInput(title="Initial", source="upload", status="queued")
+    ).paper
+    manual = repository.update_manual_metadata(paper.id, {"title": "Manual title"})
+    assert manual is not None
+    other = repository.upsert(
+        PaperUpsertInput(title="Other", arxiv_id="2101.00002", status="ready")
+    ).paper
+
+    updated = repository.apply_automatic_metadata(
+        paper.id,
+        PaperUpsertInput(
+            title="Parsed title",
+            venue="Parsed venue",
+            year=2024,
+            abstract="Parsed abstract",
+            doi="10.1000/parsed",
+            arxiv_id="2101.00001",
+        ),
+    )
+
+    assert updated is not None
+    assert updated.id == paper.id
+    assert repository.list(limit=100).total == 2
+    assert updated.title == "Manual title"
+    assert updated.auto_title == "Parsed title"
+    assert updated.manual_fields == ("title",)
+    assert updated.venue == "Parsed venue"
+    assert updated.year == 2024
+    assert updated.abstract == "Parsed abstract"
+    assert updated.doi == "10.1000/parsed"
+    assert updated.arxiv_id == "2101.00001"
+    assert updated.source == "upload"
+    assert updated.status == "queued"
+
+    with pytest.raises(PaperConflictError) as exc_info:
+        repository.apply_automatic_metadata(
+            paper.id,
+            PaperUpsertInput(arxiv_id="2101.00002"),
+        )
+    assert other.id in exc_info.value.paper_ids
+    unchanged = repository.get(paper.id)
+    assert unchanged is not None
+    assert unchanged.arxiv_id == "2101.00001"
+    assert repository.apply_automatic_metadata("missing", PaperUpsertInput(title="x")) is None

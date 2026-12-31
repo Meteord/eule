@@ -212,6 +212,34 @@ def _form_upload_metadata(form: Any) -> UploadMetadataRequest:
 
 
 @router.post(
+    "/papers/{paper_id}/reingest",
+    status_code=202,
+    response_model=PaperIngestResponse,
+    summary="Re-run ingestion for an existing paper",
+    responses={404: {"model": ErrorResponse}},
+)
+def reingest_paper(
+    paper_id: str,
+    papers: Annotated[PaperRepositoryProtocol, Depends(get_papers_repository)],
+    job_service: Annotated[JobService, Depends(get_job_service)],
+) -> PaperIngestResponse:
+    paper = papers.get(paper_id)
+    if paper is None:
+        raise ApiError(404, "not_found", "Paper not found", {"id": paper_id})
+    enqueued = job_service.enqueue_ingestion(paper.id)
+    if enqueued.created:
+        updated = papers.update_status(paper.id, "queued")
+        if updated is None:
+            raise ApiError(500, "internal_error", "Paper disappeared during reingestion")
+        paper = updated
+    return PaperIngestResponse(
+        paper_id=paper.id,
+        job_id=enqueued.job.id,
+        status=paper.status,
+    )
+
+
+@router.post(
     "/papers/ingest",
     status_code=202,
     response_model=PaperIngestResponse,
