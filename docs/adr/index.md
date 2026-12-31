@@ -20,6 +20,8 @@ Decisions are recorded following [ADR 0001](0001-record-architecture-decisions.m
 | [0014](0014-local-only-deployment-with-podman.md)     | Local-only deployment with Podman                                        | Accepted |
 | [0015](0015-api-conventions.md)                       | API conventions                                                          | Accepted |
 | [0016](0016-reingest-preservation-and-stub-merge.md)  | Re-ingest preservation and stub merge                                    | Accepted |
+| [0017](0017-evidence-gated-claims.md)                 | Evidence-gated claims                                                    | Accepted |
+| [0018](0018-contradiction-surfacing.md)               | Contradiction surfacing                                                  | Accepted |
 
 ## Adding a decision
 
