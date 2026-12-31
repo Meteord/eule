@@ -303,7 +303,8 @@ The environment variable reference lives in [Configuration](operations/configura
 ## 10. Open questions / follow-up issues
 
 - Zotero integration (Web API vs local API), sync direction, `zotero_key` identity (ADR 0012).
-- LLM layer: paper/section summaries, RAG Q&A with citations, LLM reference extraction for the OCR path. Claim extraction, evidence gates and the retrieval support check are decided in ADR 0017; contradiction surfacing in ADR 0018.
+- Chat completions: `backend/app/llm/` provides a synchronous, one-turn `ChatProvider` interface. The OpenAI-compatible adapter posts messages and optional tool definitions to `/chat/completions`. It returns assistant text, structured tool calls, the model and optional usage. Callers own tool execution and iteration. Tests can substitute a scripted provider.
+- Future LLM features: paper/section summaries, RAG Q&A with citations, LLM reference extraction for the OCR path. Claim extraction, evidence gates and the retrieval support check are decided in ADR 0017; contradiction surfacing in ADR 0018.
 - Authentication, user management, OIDC (ADR 0006).
 - Concrete embedding provider/model and dimensions for the first baseline; evaluation of candidates on the seed query set (registry, provider boundary, `openai_compatible` adapter and backfill are implemented; the model choice remains configuration, not code).
 - Reranking and query expansion.

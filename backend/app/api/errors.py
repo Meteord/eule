@@ -25,6 +25,7 @@ from app.graph.notes import (
 )
 from app.graph.papers import PaperConflictError
 from app.graph.ratings import RatingTargetNotFoundError, RatingValidationError
+from app.llm.provider import LLMConfigurationError, LLMUpstreamError
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,16 @@ def _http_error_code(status_code: int) -> str:
 
 
 def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(LLMConfigurationError)
+    async def _llm_config(_: Request, exc: LLMConfigurationError) -> JSONResponse:
+        return error_response(
+            503, "llm_not_configured", "Configure the LLM URL, API key and model."
+        )
+
+    @app.exception_handler(LLMUpstreamError)
+    async def _llm_failure(_: Request, exc: LLMUpstreamError) -> JSONResponse:
+        return error_response(502, "upstream_error", "Chat completion failed.")
+
     @app.exception_handler(ApiError)
     async def _handle_api_error(_: Request, exc: ApiError) -> JSONResponse:
         return error_response(exc.status_code, exc.code, exc.message, exc.details, exc.headers)
