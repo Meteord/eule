@@ -20,9 +20,15 @@ DEFAULT_JOB_ORPHAN_AGE_SECONDS = 300.0
 DEFAULT_INGEST_MAX_PDF_BYTES = 50 * 1024 * 1024
 DEFAULT_INGEST_DOWNLOAD_TIMEOUT_SECONDS = 30.0
 DEFAULT_INGEST_MAX_METADATA_BYTES = 5 * 1024 * 1024
+DEFAULT_INGEST_MIN_TEXT_TOKENS = 500
+DEFAULT_INGEST_MIN_PDF_TEXT_TOKENS = 100
+DEFAULT_GROBID_URL = "http://localhost:8070"
+DEFAULT_GROBID_TIMEOUT_SECONDS = 60.0
+DEFAULT_GROBID_MAX_RESPONSE_BYTES = 20 * 1024 * 1024
 
 _NEO4J_URI_SCHEMES = frozenset({"bolt", "bolt+s", "bolt+ssc", "neo4j", "neo4j+s", "neo4j+ssc"})
 _S3_ENDPOINT_SCHEMES = frozenset({"http", "https"})
+_HTTP_URL_SCHEMES = frozenset({"http", "https"})
 _BUCKET_PATTERN = re.compile(r"\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\Z")
 
 
@@ -107,6 +113,12 @@ class Settings(BaseSettings):
         default=DEFAULT_INGEST_DOWNLOAD_TIMEOUT_SECONDS, gt=0
     )
     ingest_max_metadata_bytes: int = Field(default=DEFAULT_INGEST_MAX_METADATA_BYTES, ge=1)
+    ingest_min_text_tokens: int = Field(default=DEFAULT_INGEST_MIN_TEXT_TOKENS, ge=1)
+    ingest_min_pdf_text_tokens: int = Field(default=DEFAULT_INGEST_MIN_PDF_TEXT_TOKENS, ge=1)
+
+    grobid_url: str = Field(default=DEFAULT_GROBID_URL)
+    grobid_timeout_seconds: float = Field(default=DEFAULT_GROBID_TIMEOUT_SECONDS, gt=0)
+    grobid_max_response_bytes: int = Field(default=DEFAULT_GROBID_MAX_RESPONSE_BYTES, ge=1)
 
     @field_validator("blob_backend", mode="before")
     @classmethod
@@ -122,6 +134,32 @@ class Settings(BaseSettings):
     @classmethod
     def _validate_local_path(cls, value: object) -> Path:
         return _resolve_local_path(value)
+
+    @field_validator("grobid_url", mode="before")
+    @classmethod
+    def _validate_grobid_url(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("must be an http:// or https:// URL with a host")
+        raw = value.strip()
+        if not raw or any(character.isspace() or ord(character) < 32 for character in raw):
+            raise ValueError("must not be empty or contain whitespace")
+        parsed = urlparse(raw)
+        if (
+            parsed.scheme not in _HTTP_URL_SCHEMES
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("must be an http:// or https:// URL with a host and no query")
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("must have a valid port") from exc
+        if port is not None and not 1 <= port <= 65535:
+            raise ValueError("must have a valid port")
+        return raw.rstrip("/")
 
     @field_validator("blob_s3_endpoint_url", mode="before")
     @classmethod

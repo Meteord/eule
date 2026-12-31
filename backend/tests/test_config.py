@@ -451,3 +451,72 @@ def test_invalid_ingest_settings_are_rejected(
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_grobid_and_quality_gate_defaults_and_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+
+    defaults = Settings(_env_file=None)
+    assert defaults.grobid_url == "http://localhost:8070"
+    assert defaults.grobid_timeout_seconds == 60.0
+    assert defaults.grobid_max_response_bytes == 20 * 1024 * 1024
+    assert defaults.ingest_min_text_tokens == 500
+    assert defaults.ingest_min_pdf_text_tokens == 100
+
+    monkeypatch.setenv("EULE_GROBID_URL", " https://grobid.example:8070/prefix/ ")
+    monkeypatch.setenv("EULE_GROBID_TIMEOUT_SECONDS", "12.5")
+    monkeypatch.setenv("EULE_GROBID_MAX_RESPONSE_BYTES", "4096")
+    monkeypatch.setenv("EULE_INGEST_MIN_TEXT_TOKENS", "250")
+    monkeypatch.setenv("EULE_INGEST_MIN_PDF_TEXT_TOKENS", "40")
+    configured = Settings(_env_file=None)
+    assert configured.grobid_url == "https://grobid.example:8070/prefix"
+    assert configured.grobid_timeout_seconds == 12.5
+    assert configured.grobid_max_response_bytes == 4096
+    assert configured.ingest_min_text_tokens == 250
+    assert configured.ingest_min_pdf_text_tokens == 40
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "",
+        "   ",
+        "localhost:8070",
+        "ftp://localhost:8070",
+        "http://",
+        "http://user:pass@localhost:8070",  # pragma: allowlist secret
+        "http://localhost:8070?x=1",
+        "http://localhost:8070#fragment",
+        "http://localhost:8070/has space",
+        "http://localhost:notaport",
+        "http://localhost:70000",
+    ],
+)
+def test_invalid_grobid_url_is_rejected(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_GROBID_URL", url)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EULE_GROBID_TIMEOUT_SECONDS", "0"),
+        ("EULE_GROBID_TIMEOUT_SECONDS", "-1"),
+        ("EULE_GROBID_MAX_RESPONSE_BYTES", "0"),
+        ("EULE_INGEST_MIN_TEXT_TOKENS", "0"),
+        ("EULE_INGEST_MIN_PDF_TEXT_TOKENS", "0"),
+    ],
+)
+def test_invalid_grobid_and_quality_gate_settings_are_rejected(
+    name: str, value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
