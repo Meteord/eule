@@ -6,6 +6,7 @@ from collections.abc import Iterator, Mapping
 
 from app.ingest.http import DEFAULT_HTTP_CHUNK_SIZE
 from app.ingest.parsing.grobid import GrobidResponse
+from app.ingest.parsing.ocr import MistralOcrResponse, RenderedPage
 
 
 class FakeHttpResponse:
@@ -109,3 +110,83 @@ class FakeGrobidTransport:
         if self.response is None:
             raise AssertionError("FakeGrobidTransport has neither response nor error")
         return self.response
+
+
+class FakeMistralOcrTransport:
+    """Injected Mistral OCR transport; never opens a network connection."""
+
+    def __init__(
+        self,
+        *,
+        response: MistralOcrResponse | None = None,
+        error: BaseException | None = None,
+        script: list[MistralOcrResponse | BaseException] | None = None,
+    ) -> None:
+        self.response = response
+        self.error = error
+        self._script = list(script) if script is not None else None
+        self.calls: list[dict[str, object]] = []
+
+    def post_ocr(
+        self,
+        url: str,
+        *,
+        headers: Mapping[str, str],
+        body: bytes,
+        timeout: float,
+        max_response_bytes: int,
+    ) -> MistralOcrResponse:
+        self.calls.append(
+            {
+                "url": url,
+                "headers": dict(headers),
+                "body": body,
+                "timeout": timeout,
+                "max_response_bytes": max_response_bytes,
+            }
+        )
+        if self._script is not None:
+            if not self._script:
+                raise AssertionError("FakeMistralOcrTransport script is exhausted")
+            item = self._script.pop(0)
+        elif self.error is not None:
+            item = self.error
+        elif self.response is not None:
+            item = self.response
+        else:
+            raise AssertionError("FakeMistralOcrTransport has neither response nor error")
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+
+class FakeOcrPageRenderer:
+    """Injected page renderer for OCR tests."""
+
+    def __init__(
+        self,
+        *,
+        pages: list[RenderedPage] | None = None,
+        error: BaseException | None = None,
+    ) -> None:
+        self.pages = list(pages or [])
+        self.error = error
+        self.calls: list[dict[str, object]] = []
+
+    def render(
+        self,
+        pdf_bytes: bytes,
+        *,
+        max_pages: int,
+        dpi: int,
+    ) -> tuple[RenderedPage, ...]:
+        self.calls.append(
+            {
+                "pdf_bytes": pdf_bytes,
+                "max_pages": max_pages,
+                "dpi": dpi,
+            }
+        )
+        if self.error is not None:
+            raise self.error
+        return tuple(self.pages)

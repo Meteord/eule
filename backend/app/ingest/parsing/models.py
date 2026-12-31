@@ -85,10 +85,12 @@ class ParsedSection:
 
 @dataclass(frozen=True, slots=True)
 class ParsedFigure:
-    """A figure or table reference with caption and optional PDF location.
+    """A figure or table reference with caption, PDF location and optional asset.
 
-    Image crops and blob keys are produced later by the asset stage; this model
-    only carries the parser-supplied reference metadata.
+    Parsers supply reference metadata (label, caption, page, bbox). The
+    parser-neutral asset stage locates/crops the image region, stores the crop
+    in the blob store and fills ``image_blob`` plus any region text it can
+    extract as ``ocr_text``.
     """
 
     order: int
@@ -96,6 +98,8 @@ class ParsedFigure:
     caption: str | None = None
     page: int | None = None
     bbox: tuple[float, float, float, float] | None = None
+    ocr_text: str | None = None
+    image_blob: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

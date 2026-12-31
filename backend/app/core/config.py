@@ -25,6 +25,15 @@ DEFAULT_INGEST_MIN_PDF_TEXT_TOKENS = 100
 DEFAULT_GROBID_URL = "http://localhost:8070"
 DEFAULT_GROBID_TIMEOUT_SECONDS = 60.0
 DEFAULT_GROBID_MAX_RESPONSE_BYTES = 20 * 1024 * 1024
+DEFAULT_MISTRAL_API_URL = "https://api.mistral.ai"
+DEFAULT_MISTRAL_OCR_TIMEOUT_SECONDS = 60.0
+DEFAULT_MISTRAL_OCR_MAX_RESPONSE_BYTES = 20 * 1024 * 1024
+DEFAULT_MISTRAL_OCR_MAX_RETRIES = 3
+DEFAULT_MISTRAL_OCR_RETRY_BASE_DELAY_SECONDS = 1.0
+DEFAULT_MISTRAL_OCR_MAX_RETRY_DELAY_SECONDS = 30.0
+DEFAULT_MISTRAL_OCR_MAX_PAGES = 100
+DEFAULT_OCR_RENDER_DPI = 150
+DEFAULT_FIGURE_CROP_DPI = 150
 
 _NEO4J_URI_SCHEMES = frozenset({"bolt", "bolt+s", "bolt+ssc", "neo4j", "neo4j+s", "neo4j+ssc"})
 _S3_ENDPOINT_SCHEMES = frozenset({"http", "https"})
@@ -40,6 +49,45 @@ def _settings_config() -> SettingsConfigDict:
         case_sensitive=False,
         extra="ignore",
     )
+
+
+def _validate_http_base_url(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("must be an http:// or https:// URL with a host")
+    raw = value.strip()
+    if not raw or any(character.isspace() or ord(character) < 32 for character in raw):
+        raise ValueError("must not be empty or contain whitespace")
+    parsed = urlparse(raw)
+    if (
+        parsed.scheme not in _HTTP_URL_SCHEMES
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("must be an http:// or https:// URL with a host and no query")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("must have a valid port") from exc
+    if port is not None and not 1 <= port <= 65535:
+        raise ValueError("must have a valid port")
+    return raw.rstrip("/")
+
+
+def _validate_optional_secret(value: object) -> SecretStr | None:
+    if value is None:
+        return None
+    if isinstance(value, SecretStr):
+        secret = value.get_secret_value()
+    elif isinstance(value, str):
+        secret = value
+    else:
+        raise ValueError("must be a string")
+    if not secret.strip():
+        return None
+    return value if isinstance(value, SecretStr) else SecretStr(secret)
 
 
 def _resolve_local_path(value: object) -> Path:
@@ -120,6 +168,24 @@ class Settings(BaseSettings):
     grobid_timeout_seconds: float = Field(default=DEFAULT_GROBID_TIMEOUT_SECONDS, gt=0)
     grobid_max_response_bytes: int = Field(default=DEFAULT_GROBID_MAX_RESPONSE_BYTES, ge=1)
 
+    mistral_api_key: SecretStr | None = Field(default=None)
+    mistral_ocr_model: str | None = Field(default=None)
+    mistral_api_url: str = Field(default=DEFAULT_MISTRAL_API_URL)
+    mistral_ocr_timeout_seconds: float = Field(default=DEFAULT_MISTRAL_OCR_TIMEOUT_SECONDS, gt=0)
+    mistral_ocr_max_response_bytes: int = Field(
+        default=DEFAULT_MISTRAL_OCR_MAX_RESPONSE_BYTES, ge=1
+    )
+    mistral_ocr_max_retries: int = Field(default=DEFAULT_MISTRAL_OCR_MAX_RETRIES, ge=0)
+    mistral_ocr_retry_base_delay_seconds: float = Field(
+        default=DEFAULT_MISTRAL_OCR_RETRY_BASE_DELAY_SECONDS, ge=0
+    )
+    mistral_ocr_max_retry_delay_seconds: float = Field(
+        default=DEFAULT_MISTRAL_OCR_MAX_RETRY_DELAY_SECONDS, ge=0
+    )
+    mistral_ocr_max_pages: int = Field(default=DEFAULT_MISTRAL_OCR_MAX_PAGES, ge=1)
+    ocr_render_dpi: int = Field(default=DEFAULT_OCR_RENDER_DPI, ge=1)
+    figure_crop_dpi: int = Field(default=DEFAULT_FIGURE_CROP_DPI, ge=1)
+
     @field_validator("blob_backend", mode="before")
     @classmethod
     def _validate_blob_backend(cls, value: object) -> str:
@@ -138,28 +204,27 @@ class Settings(BaseSettings):
     @field_validator("grobid_url", mode="before")
     @classmethod
     def _validate_grobid_url(cls, value: object) -> str:
+        return _validate_http_base_url(value)
+
+    @field_validator("mistral_api_url", mode="before")
+    @classmethod
+    def _validate_mistral_api_url(cls, value: object) -> str:
+        return _validate_http_base_url(value)
+
+    @field_validator("mistral_api_key", mode="before")
+    @classmethod
+    def _validate_mistral_api_key(cls, value: object) -> SecretStr | None:
+        return _validate_optional_secret(value)
+
+    @field_validator("mistral_ocr_model", mode="before")
+    @classmethod
+    def _validate_mistral_ocr_model(cls, value: object) -> str | None:
+        if value is None:
+            return None
         if not isinstance(value, str):
-            raise ValueError("must be an http:// or https:// URL with a host")
-        raw = value.strip()
-        if not raw or any(character.isspace() or ord(character) < 32 for character in raw):
-            raise ValueError("must not be empty or contain whitespace")
-        parsed = urlparse(raw)
-        if (
-            parsed.scheme not in _HTTP_URL_SCHEMES
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.query
-            or parsed.fragment
-        ):
-            raise ValueError("must be an http:// or https:// URL with a host and no query")
-        try:
-            port = parsed.port
-        except ValueError as exc:
-            raise ValueError("must have a valid port") from exc
-        if port is not None and not 1 <= port <= 65535:
-            raise ValueError("must have a valid port")
-        return raw.rstrip("/")
+            raise ValueError("must be a string")
+        cleaned = value.strip()
+        return cleaned or None
 
     @field_validator("blob_s3_endpoint_url", mode="before")
     @classmethod
@@ -213,17 +278,7 @@ class Settings(BaseSettings):
     @field_validator("blob_s3_access_key", "blob_s3_secret_key", mode="before")
     @classmethod
     def _validate_blob_s3_credential(cls, value: object) -> SecretStr | None:
-        if value is None:
-            return None
-        if isinstance(value, SecretStr):
-            secret = value.get_secret_value()
-        elif isinstance(value, str):
-            secret = value
-        else:
-            raise ValueError("must be a string")
-        if not secret.strip():
-            return None
-        return value if isinstance(value, SecretStr) else SecretStr(secret)
+        return _validate_optional_secret(value)
 
     @model_validator(mode="after")
     def _validate_blob_backend_settings(self) -> "Settings":

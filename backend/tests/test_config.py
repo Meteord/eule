@@ -520,3 +520,115 @@ def test_invalid_grobid_and_quality_gate_settings_are_rejected(
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_mistral_ocr_and_figure_defaults_and_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+
+    defaults = Settings(_env_file=None)
+    assert defaults.mistral_api_key is None
+    assert defaults.mistral_ocr_model is None
+    assert defaults.mistral_api_url == "https://api.mistral.ai"
+    assert defaults.mistral_ocr_timeout_seconds == 60.0
+    assert defaults.mistral_ocr_max_response_bytes == 20 * 1024 * 1024
+    assert defaults.mistral_ocr_max_retries == 3
+    assert defaults.mistral_ocr_retry_base_delay_seconds == 1.0
+    assert defaults.mistral_ocr_max_retry_delay_seconds == 30.0
+    assert defaults.mistral_ocr_max_pages == 100
+    assert defaults.ocr_render_dpi == 150
+    assert defaults.figure_crop_dpi == 150
+
+    monkeypatch.setenv("EULE_MISTRAL_API_KEY", " configured-api-key ")  # pragma: allowlist secret
+    monkeypatch.setenv("EULE_MISTRAL_OCR_MODEL", " mistral-ocr-latest ")
+    monkeypatch.setenv("EULE_MISTRAL_API_URL", "https://mistral.example/prefix/")
+    monkeypatch.setenv("EULE_MISTRAL_OCR_TIMEOUT_SECONDS", "12.5")
+    monkeypatch.setenv("EULE_MISTRAL_OCR_MAX_RESPONSE_BYTES", "4096")
+    monkeypatch.setenv("EULE_MISTRAL_OCR_MAX_RETRIES", "5")
+    monkeypatch.setenv("EULE_MISTRAL_OCR_RETRY_BASE_DELAY_SECONDS", "0.25")
+    monkeypatch.setenv("EULE_MISTRAL_OCR_MAX_RETRY_DELAY_SECONDS", "45")
+    monkeypatch.setenv("EULE_MISTRAL_OCR_MAX_PAGES", "25")
+    monkeypatch.setenv("EULE_OCR_RENDER_DPI", "200")
+    monkeypatch.setenv("EULE_FIGURE_CROP_DPI", "120")
+    configured = Settings(_env_file=None)
+    assert configured.mistral_api_key is not None
+    assert configured.mistral_api_key.get_secret_value() == " configured-api-key "
+    assert configured.mistral_ocr_model == "mistral-ocr-latest"
+    assert configured.mistral_api_url == "https://mistral.example/prefix"
+    assert configured.mistral_ocr_timeout_seconds == 12.5
+    assert configured.mistral_ocr_max_response_bytes == 4096
+    assert configured.mistral_ocr_max_retries == 5
+    assert configured.mistral_ocr_retry_base_delay_seconds == 0.25
+    assert configured.mistral_ocr_max_retry_delay_seconds == 45.0
+    assert configured.mistral_ocr_max_pages == 25
+    assert configured.ocr_render_dpi == 200
+    assert configured.figure_crop_dpi == 120
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_blank_mistral_credentials_are_unset(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_MISTRAL_API_KEY", value)
+    monkeypatch.setenv("EULE_MISTRAL_OCR_MODEL", value)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.mistral_api_key is None
+    assert settings.mistral_ocr_model is None
+
+
+def test_mistral_api_key_is_not_in_settings_repr(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_MISTRAL_API_KEY", "super-mistral-value")  # pragma: allowlist secret
+
+    settings = Settings(_env_file=None)
+
+    assert "super-mistral-value" not in repr(settings)
+    assert "super-mistral-value" not in str(settings)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "",
+        "   ",
+        "localhost:8080",
+        "ftp://mistral.example",
+        "https://user:pass@mistral.example",  # pragma: allowlist secret
+        "https://mistral.example?x=1",
+        "https://mistral.example#fragment",
+        "https://mistral.example/has space",
+        "https://mistral.example:notaport",
+    ],
+)
+def test_invalid_mistral_api_url_is_rejected(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_MISTRAL_API_URL", url)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EULE_MISTRAL_OCR_TIMEOUT_SECONDS", "0"),
+        ("EULE_MISTRAL_OCR_TIMEOUT_SECONDS", "-1"),
+        ("EULE_MISTRAL_OCR_MAX_RESPONSE_BYTES", "0"),
+        ("EULE_MISTRAL_OCR_MAX_RETRIES", "-1"),
+        ("EULE_MISTRAL_OCR_RETRY_BASE_DELAY_SECONDS", "-1"),
+        ("EULE_MISTRAL_OCR_MAX_RETRY_DELAY_SECONDS", "-1"),
+        ("EULE_MISTRAL_OCR_MAX_PAGES", "0"),
+        ("EULE_OCR_RENDER_DPI", "0"),
+        ("EULE_FIGURE_CROP_DPI", "0"),
+    ],
+)
+def test_invalid_mistral_ocr_and_figure_settings_are_rejected(
+    name: str, value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
