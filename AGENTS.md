@@ -9,11 +9,16 @@ Eule is a research knowledge base for one or two researchers. Papers and metadat
 Current (foundation):
 
 ```
-docs/architecture.md     living architecture document
-docs/adr/                ADRs (index: docs/adr/README.md)
+docs/                    VitePress documentation site (pnpm project, English only)
+  architecture.md        living architecture document (served at /architecture)
+  adr/                   ADRs (index: docs/adr/index.md, served at /adr/)
+  guide/                 user guide
+  operations/            local stack, configuration (canonical env reference), backups
+  development/           contributor guide and notes on the docs site
+  .vitepress/            VitePress config, theme; cache and build output are gitignored
 infra/compose.yaml       Podman compose stack: neo4j + grobid
 .env.example             documented environment variables (copy to .env)
-.github/                 issue/PR templates, CI and Trivy workflows
+.github/                 issue/PR templates, CI, Trivy and Docs workflows
 .coderabbit.yaml         CodeRabbit pull request review configuration
 .pre-commit-config.yaml  git hooks: secret scan, hygiene, YAML, ruff
 .secrets.baseline        detect-secrets baseline
@@ -85,12 +90,23 @@ pnpm test
 pnpm lint
 ```
 
-Local ports: SPA 5173, API 8000, Neo4j 7687 bolt / 7474 browser, GROBID 8070.
+**Docs** (VitePress site in `docs/`, pnpm only):
+
+```bash
+cd docs
+pnpm install
+pnpm dev          # http://localhost:5174/eule/
+pnpm build        # static site in .vitepress/dist; fails on dead links
+pnpm check:links  # after build: validates internal links and #anchors
+pnpm lint         # prettier --check; pnpm fix to format
+```
+
+Local ports: SPA 5173, docs 5174, API 8000, Neo4j 7687 bolt / 7474 browser, GROBID 8070.
 
 ## Conventions
 
 - **Python / uv:** Python 3.12+, FastAPI, pydantic v2, ruff, pytest. `uv` is the only Python package manager; no pip, poetry, requirements.txt.
-- **Configuration:** environment variables prefixed `EULE_`, loaded in `backend/app/core/config.py` via pydantic-settings. Add new variables to `.env.example`. Never commit `.env` or API keys.
+- **Configuration:** environment variables prefixed `EULE_`, loaded in `backend/app/core/config.py` via pydantic-settings. Add new variables to `.env.example` and `docs/operations/configuration.md` (the canonical reference). Never commit `.env` or API keys.
 - **Cypher:** all Cypher lives in `backend/app/graph/` or `backend/app/search/`. Always parameterized (`$param`), never string-formatted with user input. Space names in `emb_<space>` / `vec_<label>_<space>` must be validated identifier fragments.
 - **Derived vs. user data:** re-ingest may replace sections, chunks, figures, authors and parsed citation edges. It must never delete notes, categories, ratings, manual citations or manual metadata fixes (ADR 0004). Cover this in tests when touching ingestion.
 - **Embeddings and retrieval:** go through the embedding space registry (`EULE_EMBEDDING_SPACES`) and the provider interface in `backend/app/search/`. Never hardcode a model or write ad-hoc vector properties; a new model is a new space plus index plus backfill job (ADR 0009). Tests use a fake provider — no network in tests.
@@ -98,7 +114,8 @@ Local ports: SPA 5173, API 8000, Neo4j 7687 bolt / 7474 browser, GROBID 8070.
 - **API:** REST under `/api/v1` (ADR 0015). Pydantic schemas are separate from graph records. Use the error envelope `{"error": {"code", "message", "details"}}`. There is no authentication yet: the API is unauthenticated and must bind to localhost only — never `0.0.0.0`, never expose it (ADR 0006).
 - **Frontend:** Vue 3 + TypeScript + Vuetify 3 + Vue Router + `@tanstack/vue-query`. No Tailwind, no Pinia. Server state belongs in the query cache; ephemeral UI state in composables. Relative `/api` URLs (Vite proxy in dev).
 - **Users:** one seeded local `User` node. Services take a user id parameter instead of hardcoding "local", so multi-user auth stays additive (ADR 0006).
-- **ADR process:** significant or expensive-to-reverse decision → new ADR in `docs/adr/` using the template in ADR 0001 (title, status, date, context, decision, consequences), next number, add to `docs/adr/README.md`. Never rewrite an accepted ADR; supersede it. Update `docs/architecture.md` when the design changes. Small, reversible choices are not ADRs.
+- **ADR process:** significant or expensive-to-reverse decision → new ADR in `docs/adr/` using the template in ADR 0001 (title, status, date, context, decision, consequences), next number, add to `docs/adr/index.md`. Never rewrite an accepted ADR; supersede it. Update `docs/architecture.md` when the design changes. Small, reversible choices are not ADRs. The ADR sidebar is generated from the files.
+- **Docs site:** the Markdown files in `docs/` are both the repository docs and the VitePress pages (English only). New pages go in `guide/`, `operations/` or `development/` and get an entry in the matching sidebar in `docs/.vitepress/config.mts`. Use relative links ending in `.md`; fenced `mermaid` blocks render as diagrams. `docs/architecture.md`, ADRs and this file stay canonical — operations pages hold how-to and link back rather than duplicating.
 - **Open topics:** unresolved questions go under "Open questions" in `docs/architecture.md` (or become issues); do not invent decisions for them silently.
 
 ## Where things go
@@ -112,12 +129,15 @@ Local ports: SPA 5173, API 8000, Neo4j 7687 bolt / 7474 browser, GROBID 8070.
 | New embedding model or modality | ADR 0009/0010 + space registry config + backfill job |
 | New API endpoint | `backend/app/api/`, schema under `/api/v1` |
 | New page or feature | `frontend/src/pages/` or `frontend/src/features/` + router + API hook |
+| New user/operator/contributor docs page | `docs/guide/`, `docs/operations/` or `docs/development/` + sidebar in `docs/.vitepress/config.mts` |
 | New dependency service | `infra/compose.yaml` (Podman), `.env.example`, ADR if it changes architecture |
 
 ## Definition of done
 
 - `pre-commit run --all-files` is clean, and CI is green.
 - Affected tests pass; `ruff check`/`ruff format` (backend) and `pnpm lint`/type check (frontend) are clean.
+- Docs changes: `pnpm build` and `pnpm check:links` pass in `docs/` (CI also checks Prettier formatting via `pnpm lint`) and new pages are in a sidebar.
+- Behavior, setup or configuration changes are reflected in the docs pages under `docs/`.
 - Retrieval-affecting changes: evaluation run recorded (recall@k, MRR, nDCG@10) per ADR 0009.
 - `docs/architecture.md` updated when design changed; new ADR added and indexed when a decision was made.
 - No secrets in the repo; `.env.example` updated for new variables.

@@ -14,7 +14,7 @@ We record decisions that are expensive to reverse, that shape the work of everyo
 - One file per decision: `NNNN-short-title.md`, numbered sequentially.
 - Light MADR-style template: title, status, date, context, decision, consequences. A few sentences per section are enough.
 - Accepted ADRs are not rewritten. A later decision that changes one supersedes it: the new ADR references the old one, and the old one's status becomes `Superseded by ADR-NNNN`.
-- Every ADR is listed in `docs/adr/README.md`.
+- Every ADR is listed in `docs/adr/index.md`.
 - `docs/architecture.md` is the living overview that links to ADRs; it is updated when the design changes.
 - Small, easily reversible choices (library helper, naming, formatting) are not ADRs.
 

@@ -34,6 +34,9 @@ repos:
         args:
           - --baseline
           - .secrets.baseline
+          # pnpm integrity hashes are base64 and trip the entropy plugin.
+          - --exclude-files
+          - ^docs/pnpm-lock\.yaml$
 
   - repo: https://github.com/adrienverge/yamllint
     rev: v1.38.0

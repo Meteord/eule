@@ -1,0 +1,42 @@
+---
+title: Adding papers
+description: Ingest papers from PDFs, URLs or identifiers and follow their progress.
+---
+
+# Adding papers
+
+Papers enter Eule through the ingestion endpoint:
+
+- `POST /api/v1/papers/ingest` — multipart PDF upload, or JSON `{ "source": "...", "value": "..." }`
+- `POST /api/v1/papers/{id}/reingest` — retry or refresh an existing paper
+- `GET /api/v1/jobs/{id}` — job status and error
+
+The request returns `202` with the paper id and its current status; extraction never runs inside the HTTP request. The `/ingest` page in the SPA provides an upload / URL / identifier form and a status list with errors and retry.
+
+## Sources
+
+| Source       | Input                                                                                                                            |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `upload`     | A PDF file sent to the API                                                                                                       |
+| `url`        | A direct link to a PDF                                                                                                           |
+| `identifier` | A DOI, arXiv or OpenAlex ID; metadata is resolved via the corresponding APIs and the PDF fetched when an open-access copy exists |
+| `zotero`     | Reserved for a later integration ([ADR 0012](../adr/0012-defer-zotero-integration.md))                                           |
+
+## The pipeline
+
+Each stage is a recorded job step; the paper's `status` reflects the furthest stage reached.
+
+1. **Resolve** — determine identity, find or create the paper, merge metadata without overwriting non-empty fields with empty ones.
+2. **Fetch** — download the PDF if needed and store it in the blob store keyed by SHA-256.
+3. **Parse** — run [GROBID](https://github.com/kermitt2/grobid) first. If GROBID errors, returns too little text or the PDF has no usable text layer, fall back to Mistral OCR, with pages rendered by PyMuPDF. PyMuPDF also extracts embedded images and crops figures on both paths.
+4. **Structure** — write authors, sections, chunks and figures to the graph, and parse the reference list into citation edges and stub papers (GROBID path).
+5. **Embed** — compute vectors for every registered embedding space: chunks, paper title + abstract, figure caption/OCR text and figure crops.
+6. **Finalize** — link citations to papers that are now known and mark the paper `ready`.
+
+Failures set `status = 'failed'` and `ingest_error`; the paper can be retried. Jobs are idempotent: re-ingesting replaces derived content and reuses blobs by content hash, while notes, categories, ratings and manual metadata corrections stay untouched.
+
+## Good to know
+
+- Scanned or unusual PDFs take the Mistral OCR fallback; that sends the rendered pages to the Mistral API. Normal papers stay local at GROBID.
+- Citation edges are only extracted on the GROBID path for now. OCR-parsed papers get them once an LLM reference extractor is added.
+- Parsing details are in [ADR 0008](../adr/0008-pdf-extraction-pipeline.md); storage layout is in [Operations → Local stack](../operations/local-stack.md).

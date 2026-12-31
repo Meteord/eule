@@ -1,0 +1,32 @@
+{
+    "name": "eule-docs",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "packageManager": "pnpm@10.22.0",
+    "engines": {
+        "node": ">=22"
+    },
+    "scripts": {
+        "dev": "vitepress dev --port 5174",
+        "build": "vitepress build",
+        "preview": "vitepress preview --port 5174",
+        "lint": "prettier . --check",
+        "fix": "prettier . --write",
+        "check:links": "node scripts/check-links.mjs",
+        "check:docs": "vitepress build && node scripts/check-links.mjs"
+    },
+    "devDependencies": {
+        "markdown-it": "^14.3.3",
+        "mermaid": "^11.17.2",
+        "prettier": "3.10.3",
+        "vitepress": "1.6.4",
+        "vitepress-plugin-llms": "^1.16.0",
+        "vitepress-plugin-mermaid": "^2.0.17"
+    },
+    "pnpm": {
+        "onlyBuiltDependencies": [
+            "esbuild"
+        ]
+    }
+}

@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/Meteord/eule/blob/main/docs/architecture.md
     about: Read the system overview, data model and open questions before opening an issue.
   - name: Architecture Decision Records
-    url: https://github.com/Meteord/eule/blob/main/docs/adr/README.md
+    url: https://github.com/Meteord/eule/blob/main/docs/adr/index.md
     about: Check existing decisions and the ADR process.

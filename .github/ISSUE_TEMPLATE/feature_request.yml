@@ -43,7 +43,7 @@ body:
     id: adr-impact
     attributes:
       label: Architecture / ADR impact
-      description: Significant or expensive-to-reverse decisions are recorded as ADRs (see docs/adr/README.md).
+      description: Significant or expensive-to-reverse decisions are recorded as ADRs (see docs/adr/index.md).
       options:
         - No architectural impact I can see
         - Possibly; a design discussion is needed

@@ -2,7 +2,7 @@
 
 Eule is a research assistant and research management system for a small team (one or two researchers). It keeps research papers and their metadata in a knowledge graph, extracts structured content (sections, figures, references), and makes it searchable through hybrid text and multimodal figure retrieval. Researchers add notes, annotations, ratings, categories and citation links on top.
 
-This document is the entry point. Decisions with long-term consequences are recorded as ADRs in [`docs/adr/`](adr/README.md) and referenced from the relevant sections.
+This document is the entry point. Decisions with long-term consequences are recorded as ADRs in [`docs/adr/`](adr/index.md) and referenced from the relevant sections.
 
 **Status:** foundation. The first iteration is local-only, unauthenticated and single-user. Topics deliberately left open are collected in [§10](#10-open-questions--follow-up-issues).
 
@@ -55,17 +55,17 @@ flowchart LR
     worker --> embed
 ```
 
-| Component | Location | Responsibility |
-|---|---|---|
-| `api` | `backend/app/api/` | REST API. Reads and writes Neo4j, enqueues ingestion jobs, embeds queries and notes. |
-| `worker` | `backend/app/workers/`, `backend/app/ingest/` | Runs ingestion and embedding jobs: resolve, fetch, parse, structure, embed. Same code base as the API, separate process. |
-| `web` | `frontend/` | Vue 3 SPA (Vuetify 3), served by the Vite dev server in development. |
-| `neo4j` | `infra/compose.yaml` | The only knowledge store, including full-text and vector indexes. |
-| `sqlite` | file on a local path (config) | Job queue only (Huey). Not a system of record. |
-| `blobs` | directory on a local path (config) | PDFs and extracted figure images, content-addressed by SHA-256. |
-| `grobid` | `infra/compose.yaml` | Scholarly PDF → TEI XML: header, sections, references, figure captions. |
-| Mistral OCR | external API | Fallback text extraction for scanned or hard PDFs. |
-| Embedding provider | external API | Embeddings for all registered spaces. Provider chosen at implementation time. |
+| Component          | Location                                      | Responsibility                                                                                                           |
+| ------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `api`              | `backend/app/api/`                            | REST API. Reads and writes Neo4j, enqueues ingestion jobs, embeds queries and notes.                                     |
+| `worker`           | `backend/app/workers/`, `backend/app/ingest/` | Runs ingestion and embedding jobs: resolve, fetch, parse, structure, embed. Same code base as the API, separate process. |
+| `web`              | `frontend/`                                   | Vue 3 SPA (Vuetify 3), served by the Vite dev server in development.                                                     |
+| `neo4j`            | `infra/compose.yaml`                          | The only knowledge store, including full-text and vector indexes.                                                        |
+| `sqlite`           | file on a local path (config)                 | Job queue only (Huey). Not a system of record.                                                                           |
+| `blobs`            | directory on a local path (config)            | PDFs and extracted figure images, content-addressed by SHA-256.                                                          |
+| `grobid`           | `infra/compose.yaml`                          | Scholarly PDF → TEI XML: header, sections, references, figure captions.                                                  |
+| Mistral OCR        | external API                                  | Fallback text extraction for scanned or hard PDFs.                                                                       |
+| Embedding provider | external API                                  | Embeddings for all registered spaces. Provider chosen at implementation time.                                            |
 
 Local development ports: SPA `5173` (proxies `/api` to `8000`), API `8000`, Neo4j `7687` (bolt) / `7474` (browser), GROBID `8070`. Container ports are bound to `127.0.0.1` only; the API is unauthenticated and must stay local (ADR 0006, ADR 0014).
 
@@ -96,16 +96,16 @@ flowchart LR
 
 ### Node labels
 
-| Label | Purpose | Key properties |
-|---|---|---|
-| `Paper` | A publication. May be a stub for an unresolved citation. | `id`, `title`, `abstract`, `year`, `venue`, `doi`, `arxiv_id`, `openalex_id`, `zotero_key`, `external_ids`, `status`, `source`, `pdf_blob`, `ingest_error`, `created_at`, `updated_at`, `emb_<space>` |
-| `Author` | Paper author. | `id`, `name`, `orcid`, `openalex_id` |
-| `Section` | Structural unit of a paper (abstract, introduction, methods, …). | `id`, `title`, `kind`, `order` |
-| `Chunk` | Retrieval-sized passage inside exactly one section. | `id`, `text`, `order`, `token_count`, `emb_<space>` |
-| `Figure` | Extracted figure or table image. | `id`, `label`, `caption`, `ocr_text`, `page`, `bbox`, `image_blob`, `order`, `emb_<space>` |
-| `Note` | Researcher (later also LLM) knowledge atom. | `id`, `kind`, `title`, `body`, `created_at`, `updated_at`, `emb_<space>` |
-| `Category` | Topic in a hierarchical taxonomy (e.g. "model training"). | `id`, `name`, `description` |
-| `User` | Researcher. First iteration: one seeded local user. | `id`, `name`, `created_at` |
+| Label      | Purpose                                                          | Key properties                                                                                                                                                                                        |
+| ---------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Paper`    | A publication. May be a stub for an unresolved citation.         | `id`, `title`, `abstract`, `year`, `venue`, `doi`, `arxiv_id`, `openalex_id`, `zotero_key`, `external_ids`, `status`, `source`, `pdf_blob`, `ingest_error`, `created_at`, `updated_at`, `emb_<space>` |
+| `Author`   | Paper author.                                                    | `id`, `name`, `orcid`, `openalex_id`                                                                                                                                                                  |
+| `Section`  | Structural unit of a paper (abstract, introduction, methods, …). | `id`, `title`, `kind`, `order`                                                                                                                                                                        |
+| `Chunk`    | Retrieval-sized passage inside exactly one section.              | `id`, `text`, `order`, `token_count`, `emb_<space>`                                                                                                                                                   |
+| `Figure`   | Extracted figure or table image.                                 | `id`, `label`, `caption`, `ocr_text`, `page`, `bbox`, `image_blob`, `order`, `emb_<space>`                                                                                                            |
+| `Note`     | Researcher (later also LLM) knowledge atom.                      | `id`, `kind`, `title`, `body`, `created_at`, `updated_at`, `emb_<space>`                                                                                                                              |
+| `Category` | Topic in a hierarchical taxonomy (e.g. "model training").        | `id`, `name`, `description`                                                                                                                                                                           |
+| `User`     | Researcher. First iteration: one seeded local user.              | `id`, `name`, `created_at`                                                                                                                                                                            |
 
 - `Note.kind` ∈ `note | claim | annotation | summary`.
 - `Section.kind` is derived from the parser (`abstract`, `introduction`, `methods`, `results`, `discussion`, `references`, `other`).
@@ -163,10 +163,10 @@ Retrieval quality is the core value of the product, so retrieval is a first-clas
 
 An embedding space is a named vector space with a fixed provider, model, dimension and modality capability. Spaces are declared in configuration and loaded through a registry at startup. Typical first-iteration set:
 
-| Space | Model type | Modalities | Applied to |
-|---|---|---|---|
-| `text` | text embedding model | text → text | `Chunk`, `Paper` (title+abstract), `Note`, `Figure` (caption+OCR) |
-| `image` | multimodal embedding model | text and image in one space | `Figure` (crop as image; text queries map into the same space) |
+| Space   | Model type                 | Modalities                  | Applied to                                                        |
+| ------- | -------------------------- | --------------------------- | ----------------------------------------------------------------- |
+| `text`  | text embedding model       | text → text                 | `Chunk`, `Paper` (title+abstract), `Note`, `Figure` (caption+OCR) |
+| `image` | multimodal embedding model | text and image in one space | `Figure` (crop as image; text queries map into the same space)    |
 
 The multimodal model may share a provider and API key with the text model; the spaces remain distinct because they cover different labels and are validated separately.
 
@@ -209,28 +209,28 @@ Figures are indexed twice: caption/OCR text in the text space, crop image in the
 Conventions in ADR 0015. Base path `/api/v1`, JSON, OpenAPI generated by FastAPI.
 
 - **Ingestion**
-  - `POST /api/v1/papers/ingest` — multipart PDF or JSON `{source, value}`; returns `202` with paper id and status.
-  - `POST /api/v1/papers/{id}/reingest`
-  - `GET /api/v1/jobs/{id}` — job status and error.
+    - `POST /api/v1/papers/ingest` — multipart PDF or JSON `{source, value}`; returns `202` with paper id and status.
+    - `POST /api/v1/papers/{id}/reingest`
+    - `GET /api/v1/jobs/{id}` — job status and error.
 - **Papers**
-  - `GET /api/v1/papers` — filter by status, category, year, author; pagination.
-  - `GET /api/v1/papers/{id}` — metadata, abstract, section outline, figures, references/citations, categories, rating, note count.
-  - `PATCH /api/v1/papers/{id}` — manual metadata corrections (title, venue, year, abstract).
-  - `DELETE /api/v1/papers/{id}`
-  - `GET /api/v1/papers/{id}/related`
+    - `GET /api/v1/papers` — filter by status, category, year, author; pagination.
+    - `GET /api/v1/papers/{id}` — metadata, abstract, section outline, figures, references/citations, categories, rating, note count.
+    - `PATCH /api/v1/papers/{id}` — manual metadata corrections (title, venue, year, abstract).
+    - `DELETE /api/v1/papers/{id}`
+    - `GET /api/v1/papers/{id}/related`
 - **Content**
-  - `GET /api/v1/sections/{id}`, `GET /api/v1/figures/{id}`; `GET /api/v1/figures/{id}/image` streams the crop from the blob store.
+    - `GET /api/v1/sections/{id}`, `GET /api/v1/figures/{id}`; `GET /api/v1/figures/{id}/image` streams the crop from the blob store.
 - **Notes**
-  - `POST /api/v1/notes`, `GET/PATCH/DELETE /api/v1/notes/{id}` — payload includes `kind`, `title`, `body` (Markdown), `parent` (`{type: paper|section|figure|note, id}`), `citations` (paper ids) and `links` (typed note links).
-  - `GET /api/v1/notes?parent=...`
+    - `POST /api/v1/notes`, `GET/PATCH/DELETE /api/v1/notes/{id}` — payload includes `kind`, `title`, `body` (Markdown), `parent` (`{type: paper|section|figure|note, id}`), `citations` (paper ids) and `links` (typed note links).
+    - `GET /api/v1/notes?parent=...`
 - **Ratings**
-  - `PUT /api/v1/papers/{id}/rating`, `PUT /api/v1/notes/{id}/rating` — `{relevance: 1..5}`; attributed to the local user.
+    - `PUT /api/v1/papers/{id}/rating`, `PUT /api/v1/notes/{id}/rating` — `{relevance: 1..5}`; attributed to the local user.
 - **Categories**
-  - `GET/POST /api/v1/categories`, `PATCH/DELETE /api/v1/categories/{id}`; membership via `POST/DELETE /api/v1/papers/{id}/categories/{categoryId}` and the note equivalent.
+    - `GET/POST /api/v1/categories`, `PATCH/DELETE /api/v1/categories/{id}`; membership via `POST/DELETE /api/v1/papers/{id}/categories/{categoryId}` and the note equivalent.
 - **Search**
-  - `GET /api/v1/search` (§5).
+    - `GET /api/v1/search` (§5).
 - **Health**
-  - `GET /api/v1/health`.
+    - `GET /api/v1/health`.
 
 ## 7. Users and authentication (deferred)
 
@@ -262,16 +262,7 @@ Future (out of scope now): `Containerfile`s for API and worker, Caddy for TLS an
 
 ### Configuration reference
 
-| Variable | Purpose |
-|---|---|
-| `EULE_NEO4J_URI`, `EULE_NEO4J_USER`, `EULE_NEO4J_PASSWORD` | Neo4j connection |
-| `EULE_GROBID_URL` | GROBID base URL (default `http://localhost:8070`) |
-| `EULE_MISTRAL_API_KEY`, `EULE_MISTRAL_OCR_MODEL` | Mistral OCR fallback |
-| `EULE_EMBEDDING_SPACES` | JSON registry of embedding spaces (name, provider, model, dims, modalities) |
-| provider-specific keys | e.g. `EULE_MISTRAL_API_KEY`, `EULE_VOYAGE_API_KEY`, `EULE_OPENAI_API_KEY` — whichever providers the registry names |
-| `EULE_BLOB_DIR`, `EULE_QUEUE_DB_PATH` | local storage paths |
-| `EULE_INGEST_*` | quality-gate thresholds, chunk size/overlap |
-| `EULE_RETRIEVAL_*` | `top_k`, RRF `k`, per-source limits |
+The environment variable reference lives in [Configuration](operations/configuration.md). Operator how-to pages (local stack, configuration, backups) are under [Operations](operations/index.md).
 
 ## 10. Open questions / follow-up issues
 
