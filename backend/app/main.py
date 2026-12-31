@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from app.api.categories import router as categories_router
 from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
+from app.api.ingest import router as ingest_router
 from app.api.jobs import router as jobs_router
 from app.api.notes import router as notes_router
 from app.api.papers import router as papers_router
@@ -100,6 +101,7 @@ def create_app(
     )
     register_error_handlers(app)
     app.include_router(health_router, prefix=API_V1_PREFIX)
+    app.include_router(ingest_router, prefix=API_V1_PREFIX)
     app.include_router(papers_router, prefix=API_V1_PREFIX)
     app.include_router(jobs_router, prefix=API_V1_PREFIX)
     app.include_router(notes_router, prefix=API_V1_PREFIX)

@@ -123,6 +123,7 @@ class PaperUpsertInput:
     arxiv_id: str | None = None
     openalex_id: str | None = None
     zotero_key: str | None = None
+    external_ids: Mapping[str, Any] | None = None
     status: PaperStatus | None = None
     source: str | None = None
 
@@ -169,6 +170,8 @@ class PaperRepositoryProtocol(Protocol):
         *,
         ingest_error: str | None = None,
     ) -> PaperRecord | None: ...
+
+    def update_pdf_blob(self, paper_id: str, pdf_blob: str) -> PaperRecord | None: ...
 
     def suggest_candidates(
         self,
@@ -321,6 +324,11 @@ def _record_from_node(node: Mapping[str, Any]) -> PaperRecord:
 def _normalize_upsert_input(data: PaperUpsertInput) -> PaperUpsertInput:
     if data.status is not None and data.status not in PAPER_STATUSES:
         raise ValueError(f"Unknown paper status: {data.status!r}")
+    external_ids: dict[str, Any] | None = None
+    if data.external_ids is not None:
+        if not isinstance(data.external_ids, Mapping):
+            raise ValueError("external_ids must be a mapping")
+        external_ids = {str(key): value for key, value in data.external_ids.items()}
     return PaperUpsertInput(
         title=_clean_text(data.title),
         venue=_clean_text(data.venue),
@@ -330,6 +338,7 @@ def _normalize_upsert_input(data: PaperUpsertInput) -> PaperUpsertInput:
         arxiv_id=normalize_arxiv_id(data.arxiv_id),
         openalex_id=normalize_openalex_id(data.openalex_id),
         zotero_key=normalize_zotero_key(data.zotero_key),
+        external_ids=external_ids,
         status=data.status,
         source=_clean_text(data.source),
     )
@@ -476,6 +485,8 @@ class PapersRepository:
             value = getattr(data, identifier)
             if value is not None:
                 properties[identifier] = value
+        if data.external_ids:
+            properties["external_ids"] = dict(data.external_ids)
         if data.source is not None:
             properties["source"] = data.source
 
@@ -515,6 +526,16 @@ class PapersRepository:
 
         if data.source is not None and not _is_present(existing.get("source")):
             updates["source"] = data.source
+
+        if data.external_ids:
+            existing_external_ids = dict(existing.get("external_ids") or {})
+            changed = False
+            for key, value in data.external_ids.items():
+                if key not in existing_external_ids and _is_present(value):
+                    existing_external_ids[key] = value
+                    changed = True
+            if changed:
+                updates["external_ids"] = existing_external_ids
 
         updates["updated_at"] = _now()
         rows = tx.run(
@@ -625,6 +646,33 @@ class PapersRepository:
                     },
                 )
             return _record_from_node(updated[0]["paper"])
+
+        return self._client.run_write(work)
+
+    def update_pdf_blob(self, paper_id: str, pdf_blob: str) -> PaperRecord | None:
+        """Record the content-addressed PDF blob key for a paper."""
+
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ValueError("paper_id must not be blank")
+        if not isinstance(pdf_blob, str) or not pdf_blob.strip():
+            raise ValueError("pdf_blob must not be blank")
+        normalized_paper_id = paper_id.strip()
+        normalized_blob = pdf_blob.strip()
+
+        def work(tx: GraphTransaction) -> PaperRecord | None:
+            rows = tx.run(
+                "MATCH (p:Paper {id: $id}) "
+                "SET p.pdf_blob = $pdf_blob, p.updated_at = $updated_at "
+                "RETURN p {.*} AS paper",
+                {
+                    "id": normalized_paper_id,
+                    "pdf_blob": normalized_blob,
+                    "updated_at": _now(),
+                },
+            )
+            if not rows:
+                return None
+            return _record_from_node(rows[0]["paper"])
 
         return self._client.run_write(work)
 

@@ -1,0 +1,70 @@
+"""Fake HTTP transport for ingestion source and downloader tests (no network)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+
+from app.ingest.http import DEFAULT_HTTP_CHUNK_SIZE
+
+
+class FakeHttpResponse:
+    def __init__(
+        self,
+        *,
+        status_code: int = 200,
+        headers: Mapping[str, str] | None = None,
+        final_url: str = "",
+        body: bytes = b"",
+        chunks: list[bytes] | None = None,
+        error_on_read: Exception | None = None,
+    ) -> None:
+        self.status_code = status_code
+        self.headers = dict(headers or {})
+        self.final_url = final_url
+        self._chunks = list(chunks) if chunks is not None else None
+        self._body = body
+        self._error_on_read = error_on_read
+        self.iterated = False
+        self.closed = False
+
+    def iter_chunks(self, chunk_size: int = DEFAULT_HTTP_CHUNK_SIZE) -> Iterator[bytes]:
+        self.iterated = True
+        if self._error_on_read is not None:
+            raise self._error_on_read
+        if self._chunks is not None:
+            yield from self._chunks
+            return
+        for offset in range(0, len(self._body), chunk_size):
+            yield self._body[offset : offset + chunk_size]
+
+    def read_limited(self, max_bytes: int) -> bytes:
+        self.iterated = True
+        if self._error_on_read is not None:
+            raise self._error_on_read
+        data = b"".join(self._chunks) if self._chunks is not None else self._body
+        if len(data) > max_bytes:
+            from app.workers.jobs import PermanentJobError
+
+            raise PermanentJobError(f"HTTP response exceeded {max_bytes} bytes")
+        return data
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class FakeHttpClient:
+    def __init__(self, responses: Mapping[str, FakeHttpResponse] | None = None) -> None:
+        self.responses = dict(responses or {})
+        self.calls: list[tuple[str, dict[str, str], float]] = []
+
+    def open(
+        self,
+        url: str,
+        *,
+        headers: Mapping[str, str] | None = None,
+        timeout: float = 30.0,
+    ) -> FakeHttpResponse:
+        self.calls.append((url, dict(headers or {}), timeout))
+        if url not in self.responses:
+            raise AssertionError(f"Unexpected HTTP request in test: {url}")
+        return self.responses[url]

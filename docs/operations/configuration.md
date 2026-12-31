@@ -29,7 +29,10 @@ cp .env.example .env
 | `EULE_BLOB_S3_REGION`, `EULE_BLOB_S3_ACCESS_KEY`, `EULE_BLOB_S3_SECRET_KEY` | S3 region (default `us-east-1`) and credentials; credentials are required for `s3` and never logged                                                                        |
 | `EULE_BLOB_DIR`, `EULE_QUEUE_DB_PATH`                                       | Filesystem blob directory (default `var/blobs`; relative paths resolve against the repository root) and SQLite queue/job database (`var/queue.db`)                         |
 | `EULE_JOB_*`                                                                | Job retry and recovery tuning: `MAX_ATTEMPTS` (3), `RETRY_BASE_DELAY_SECONDS` (5), `RETRY_MAX_DELAY_SECONDS` (300), `ORPHAN_AGE_SECONDS` (300)                             |
-| `EULE_INGEST_*`                                                             | Quality-gate thresholds and chunk size/overlap defaults                                                                                                                    |
+| `EULE_INGEST_MAX_PDF_BYTES`                                                 | Maximum accepted PDF size in bytes for uploads and URL downloads (default 50 MiB); larger requests fail with the error envelope or a permanent job failure                 |
+| `EULE_INGEST_DOWNLOAD_TIMEOUT_SECONDS`                                      | Per-request timeout for source metadata lookups and PDF downloads (default 30 seconds)                                                                                     |
+| `EULE_INGEST_MAX_METADATA_BYTES`                                            | Maximum metadata response size accepted from identifier APIs such as OpenAlex and arXiv (default 5 MiB)                                                                    |
+| `EULE_INGEST_MIN_TEXT_TOKENS`, `EULE_CHUNK_*`                               | Quality-gate thresholds and chunk size/overlap defaults for later parsing/embedding stages                                                                                 |
 | `EULE_RETRIEVAL_*`                                                          | `top_k`, RRF `k` (default 60), per-source limits                                                                                                                           |
 
 ## Embedding spaces
@@ -50,6 +53,12 @@ The first set consists of `text` (text → text) and `image` (multimodal, text a
 `EULE_QUEUE_DB_PATH` is the SQLite file shared by the API and worker. It holds the Huey queue tables and the operational `ingest_jobs` table with each job's id, paper id, stage, state (`queued`, `running`, `retrying`, `succeeded`, `failed`), attempt count, timestamps and last error. Job state is deliberately kept out of Neo4j and is **not** a system of record ([ADR 0007](../adr/0007-async-ingestion-worker-and-queue.md)): losing this file only loses queued work and job history, while papers, notes and other graph data remain intact.
 
 Both processes open short SQLite transactions with WAL mode and a busy timeout; the database enforces at most one active (non-terminal) ingestion job per paper with a partial unique index. Retrying a request while a job is active returns that job instead of creating a duplicate. Transient failures (`TransientJobError`, `TimeoutError`, `ConnectionError`) retry with exponential backoff up to `EULE_JOB_MAX_ATTEMPTS`; permanent failures (`PermanentJobError` and unknown errors) stop immediately with the error recorded. Recovery resets orphaned running jobs older than `EULE_JOB_ORPHAN_AGE_SECONDS` and re-enqueues papers left in a pending status (`queued`, `fetching`, `parsing`, `embedding`).
+
+## Ingestion intake and source resolution
+
+`POST /api/v1/papers/ingest` accepts multipart PDF uploads and JSON `{"source": "url" | "identifier", "value": "..."}` requests. The API validates URLs/identifiers, streams uploads into the configured `BlobStore` with PDF-signature and size checks, creates or reuses the `Paper` through the identity normalization rules and enqueues one job per paper. Direct URL values are persisted in `Paper.external_ids.source_url`; identifiers are stored in their canonical `doi`, `arxiv_id` or `openalex_id` property.
+
+Slow metadata lookups and downloads run in the worker. The OpenAlex adapter resolves DOI/OpenAlex metadata and open-access PDF URLs, the arXiv adapter resolves arXiv records, the URL adapter downloads direct PDF links, and the upload adapter reuses the stored blob. Downloads check the URL scheme, content type, PDF signature, timeout and maximum size while streaming into the blob store. Metadata updates use the automatic/manual field rules so manual corrections survive re-ingestion. If an identifier has no open-access PDF, the worker finalizes the paper as `ready` with metadata and no `pdf_blob` rather than failing it (issue #31 decision; no extra status is introduced).
 
 ## Blob storage
 

@@ -17,6 +17,9 @@ DEFAULT_JOB_MAX_ATTEMPTS = 3
 DEFAULT_JOB_RETRY_BASE_DELAY_SECONDS = 5.0
 DEFAULT_JOB_RETRY_MAX_DELAY_SECONDS = 300.0
 DEFAULT_JOB_ORPHAN_AGE_SECONDS = 300.0
+DEFAULT_INGEST_MAX_PDF_BYTES = 50 * 1024 * 1024
+DEFAULT_INGEST_DOWNLOAD_TIMEOUT_SECONDS = 30.0
+DEFAULT_INGEST_MAX_METADATA_BYTES = 5 * 1024 * 1024
 
 _NEO4J_URI_SCHEMES = frozenset({"bolt", "bolt+s", "bolt+ssc", "neo4j", "neo4j+s", "neo4j+ssc"})
 _S3_ENDPOINT_SCHEMES = frozenset({"http", "https"})
@@ -98,6 +101,12 @@ class Settings(BaseSettings):
     job_retry_base_delay_seconds: float = Field(default=DEFAULT_JOB_RETRY_BASE_DELAY_SECONDS, ge=0)
     job_retry_max_delay_seconds: float = Field(default=DEFAULT_JOB_RETRY_MAX_DELAY_SECONDS, ge=0)
     job_orphan_age_seconds: float = Field(default=DEFAULT_JOB_ORPHAN_AGE_SECONDS, ge=0)
+
+    ingest_max_pdf_bytes: int = Field(default=DEFAULT_INGEST_MAX_PDF_BYTES, ge=1)
+    ingest_download_timeout_seconds: float = Field(
+        default=DEFAULT_INGEST_DOWNLOAD_TIMEOUT_SECONDS, gt=0
+    )
+    ingest_max_metadata_bytes: int = Field(default=DEFAULT_INGEST_MAX_METADATA_BYTES, ge=1)
 
     @field_validator("blob_backend", mode="before")
     @classmethod
