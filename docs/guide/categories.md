@@ -55,4 +55,4 @@ with the payload `{ "relevance": 1..5 }`. A successful request returns `200` wit
 
 `GET /api/v1/papers/{id}`, `GET /api/v1/papers` items, `GET /api/v1/notes/{id}` and `GET /api/v1/notes?parent=...` items include `rating` — the acting user's relevance score, or `null` when unrated.
 
-In the first iteration there is one seeded local user, and all notes and ratings belong to them. Ratings are user data: re-ingesting a paper never touches them.
+In the first iteration there is one seeded local user, and all notes and ratings belong to them. Ratings are user data: re-ingesting a paper never touches them. When a stub paper is merged into another paper, categories move and deduplicate, and ratings move to the target; if the same user rated both papers, the most recent rating wins (ties keep the target's rating) and the discarded rating is reported in the merge summary ([Papers](./papers.md#identity-and-duplicates)).
