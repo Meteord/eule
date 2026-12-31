@@ -8,19 +8,15 @@ from app.main import create_app
 pytestmark = pytest.mark.integration
 
 
-def test_client_round_trip(neo4j_settings: Settings) -> None:
-    client = Neo4jClient.from_settings(neo4j_settings)
-    try:
-        client.verify_connectivity()
-        client.ping()
-        rows = client.query("RETURN 1 AS one")
-    finally:
-        client.close()
+def test_client_round_trip(neo4j_client: Neo4jClient) -> None:
+    neo4j_client.verify_connectivity()
+    neo4j_client.ping()
+    rows = neo4j_client.query("RETURN 1 AS one")
 
     assert rows[0]["one"] == 1
 
 
-def test_health_with_live_neo4j(neo4j_settings: Settings) -> None:
+def test_health_with_live_neo4j(neo4j_client: Neo4jClient, neo4j_settings: Settings) -> None:
     app = create_app(settings=neo4j_settings)
 
     with TestClient(app) as client:

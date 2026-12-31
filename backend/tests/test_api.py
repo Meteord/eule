@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.api.errors import ApiError
 from app.main import create_app
-from tests.fakes import FakeNeo4jClient
+from tests.fakes import FakeNeo4jClient, noop_schema_bootstrap
 
 
 @pytest.fixture
@@ -14,7 +14,7 @@ def fake_neo4j() -> FakeNeo4jClient:
 
 @pytest.fixture
 def app(fake_neo4j: FakeNeo4jClient) -> FastAPI:
-    return create_app(neo4j_client=fake_neo4j)
+    return create_app(neo4j_client=fake_neo4j, schema_bootstrap=noop_schema_bootstrap)
 
 
 @pytest.fixture

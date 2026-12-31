@@ -12,6 +12,8 @@ import pytest
 from neo4j import GraphDatabase
 
 from app.core.config import Settings
+from app.graph.driver import Neo4jClient
+from app.graph.schema import SCHEMA_CONSTRAINTS, SCHEMA_FULLTEXT_INDEXES
 
 NEO4J_IMAGE = "docker.io/library/neo4j:5-community"
 READY_TIMEOUT_SECONDS = 120.0
@@ -118,3 +120,19 @@ def neo4j_settings() -> Iterator[Settings]:
         )
     finally:
         _podman("rm", "-f", container_name)
+
+
+@pytest.fixture
+def neo4j_client(neo4j_settings: Settings) -> Iterator[Neo4jClient]:
+    """Yield a connected client with Eule schema and data removed first."""
+
+    client = Neo4jClient.from_settings(neo4j_settings)
+    try:
+        for constraint in SCHEMA_CONSTRAINTS:
+            client.execute_schema(constraint.drop_ddl)
+        for index in SCHEMA_FULLTEXT_INDEXES:
+            client.execute_schema(index.drop_ddl)
+        client.execute_write("MATCH (n) DETACH DELETE n")
+        yield client
+    finally:
+        client.close()

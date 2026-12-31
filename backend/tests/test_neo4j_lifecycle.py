@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from app.core.config import Settings
 from app.graph.driver import Neo4jClient
 from app.main import create_app
-from tests.fakes import FakeNeo4jClient
+from tests.fakes import FakeNeo4jClient, noop_schema_bootstrap
 
 
 def _settings(password: str = "test-password") -> Settings:
@@ -15,7 +15,7 @@ def _settings(password: str = "test-password") -> Settings:
 
 def test_health_returns_503_when_neo4j_is_unavailable() -> None:
     fake = FakeNeo4jClient(ping_error=RuntimeError("connection lost"))
-    app = create_app(neo4j_client=fake)
+    app = create_app(neo4j_client=fake, schema_bootstrap=noop_schema_bootstrap)
 
     with TestClient(app, raise_server_exceptions=False) as client:
         response = client.get("/api/v1/health")
@@ -34,7 +34,7 @@ def test_health_returns_503_when_neo4j_is_unavailable() -> None:
 
 def test_startup_fails_fast_when_neo4j_is_unreachable() -> None:
     fake = FakeNeo4jClient(verify_error=RuntimeError("connection refused"))
-    app = create_app(neo4j_client=fake)
+    app = create_app(neo4j_client=fake, schema_bootstrap=noop_schema_bootstrap)
 
     with (
         pytest.raises(RuntimeError, match="Could not connect to Neo4j") as exc_info,
@@ -51,7 +51,9 @@ def test_startup_fails_fast_when_neo4j_is_unreachable() -> None:
 def test_startup_error_does_not_include_password() -> None:
     value = "very-sensitive-test-value"
     fake = FakeNeo4jClient(verify_error=RuntimeError("connection refused"))
-    app = create_app(settings=_settings(value), neo4j_client=fake)
+    app = create_app(
+        settings=_settings(value), neo4j_client=fake, schema_bootstrap=noop_schema_bootstrap
+    )
 
     with pytest.raises(RuntimeError) as exc_info, TestClient(app):
         pass
@@ -62,7 +64,7 @@ def test_startup_error_does_not_include_password() -> None:
 
 def test_driver_is_closed_on_shutdown() -> None:
     fake = FakeNeo4jClient()
-    app = create_app(neo4j_client=fake)
+    app = create_app(neo4j_client=fake, schema_bootstrap=noop_schema_bootstrap)
 
     with TestClient(app) as client:
         assert fake.closed is False
@@ -71,6 +73,29 @@ def test_driver_is_closed_on_shutdown() -> None:
         assert fake.ping_calls == 1
 
     assert fake.closed is True
+
+
+def test_schema_failure_aborts_startup_and_closes_driver() -> None:
+    fake = FakeNeo4jClient()
+
+    def failing_schema(_client: object) -> None:
+        raise RuntimeError("schema mismatch")
+
+    app = create_app(
+        settings=_settings(),
+        neo4j_client=fake,
+        schema_bootstrap=failing_schema,
+    )
+
+    with (
+        pytest.raises(RuntimeError, match="Could not apply Neo4j schema") as exc_info,
+        TestClient(app),
+    ):
+        pass
+
+    assert "schema mismatch" in str(exc_info.value)
+    assert fake.closed is True
+    assert fake.ping_calls == 0
 
 
 def test_from_settings_creates_driver_with_credentials(monkeypatch: pytest.MonkeyPatch) -> None:

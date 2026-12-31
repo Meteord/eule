@@ -1,6 +1,6 @@
 """FastAPI application entry point."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -9,11 +9,12 @@ from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
 from app.core.config import Settings, get_settings
 from app.graph.driver import Neo4jClient
+from app.graph.schema import apply_schema
 
 API_V1_PREFIX = "/api/v1"
 
 
-def _startup_error_message(uri: str | None, exc: Exception) -> str:
+def _connection_error_message(uri: str | None, exc: Exception) -> str:
     target = f" at {uri}" if uri else ""
     return (
         f"Could not connect to Neo4j{target}: {type(exc).__name__}: {exc}. "
@@ -22,9 +23,15 @@ def _startup_error_message(uri: str | None, exc: Exception) -> str:
     )
 
 
+def _schema_error_message(uri: str | None, exc: Exception) -> str:
+    target = f" at {uri}" if uri else ""
+    return f"Could not apply Neo4j schema{target}: {type(exc).__name__}: {exc}"
+
+
 def create_app(
     settings: Settings | None = None,
     neo4j_client: Neo4jClient | None = None,
+    schema_bootstrap: Callable[[Neo4jClient], None] = apply_schema,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -41,7 +48,13 @@ def create_app(
             client.verify_connectivity()
         except Exception as exc:
             client.close()
-            raise RuntimeError(_startup_error_message(uri, exc)) from exc
+            raise RuntimeError(_connection_error_message(uri, exc)) from exc
+
+        try:
+            schema_bootstrap(client)
+        except Exception as exc:
+            client.close()
+            raise RuntimeError(_schema_error_message(uri, exc)) from exc
 
         app.state.neo4j = client
         try:

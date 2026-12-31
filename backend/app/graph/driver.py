@@ -46,5 +46,9 @@ class Neo4jClient:
         with self._driver.session() as session:
             session.execute_write(lambda tx: tx.run(statement, dict(parameters or {})).consume())
 
+    def execute_schema(self, statement: str) -> None:
+        with self._driver.session() as session:
+            session.run(statement).consume()
+
     def close(self) -> None:
         self._driver.close()

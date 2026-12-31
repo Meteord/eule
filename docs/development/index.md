@@ -45,7 +45,7 @@ pre-commit run --all-files
 
 The hooks cover whitespace and file hygiene, YAML checks, secret scanning (detect-secrets) and ruff for `backend/`. CI repeats the hooks, runs gitleaks over history and runs Trivy for vulnerabilities, misconfigurations and secrets.
 
-Backend and frontend commands (`uv sync`, `uv run fastapi dev`, `uv run pytest`, `uv run ruff check .`, `pnpm install`, `pnpm dev`, `pnpm test`, `pnpm lint`) are listed in [`AGENTS.md`](https://github.com/Meteord/eule/blob/main/AGENTS.md) and [Operations → Local stack](../operations/local-stack.md). Containers are Podman only — never `docker`.
+Backend and frontend commands (`uv sync`, `uv run fastapi dev`, `uv run pytest`, `uv run ruff check .`, `pnpm install`, `pnpm dev`, `pnpm test`, `pnpm lint`) are listed in [`AGENTS.md`](https://github.com/Meteord/eule/blob/main/AGENTS.md) and [Operations → Local stack](../operations/local-stack.md). Containers are Podman only — never `docker`. Backend integration tests start a disposable Neo4j container with Podman and are skipped when Podman or the `neo4j:5-community` image is unavailable; the API applies the schema and seeds the local user at startup.
 
 ## Workflow
 
