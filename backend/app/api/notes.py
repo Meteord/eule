@@ -1,5 +1,6 @@
 """Note CRUD endpoints (ADR 0005, ADR 0006, ADR 0015)."""
 
+import logging
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Query
@@ -8,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.api.dependencies import (
     get_categories_repository,
     get_current_user_id,
+    get_embedding_service,
     get_notes_repository,
     get_ratings_repository,
 )
@@ -27,6 +29,9 @@ from app.graph.notes import (
     ParentType,
 )
 from app.graph.ratings import RatingRepositoryProtocol
+from app.search.service import EmbeddingService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["notes"])
 
@@ -244,6 +249,19 @@ def _update_input(payload: NoteUpdateRequest) -> NoteUpdateInput:
     )
 
 
+def _embed_note_best_effort(service: EmbeddingService, record: NoteRecord) -> None:
+    """Embed a committed note; failures are logged and repaired by backfill."""
+
+    try:
+        service.embed_note(record.id, title=record.title, body=record.body)
+    except Exception as exc:  # noqa: BLE001 - embedding must never reject a saved note
+        logger.warning(
+            "Embedding note %s failed (%s); run the embedding backfill to repair it",
+            record.id,
+            type(exc).__name__,
+        )
+
+
 def _parse_parent_query(value: str) -> NoteParent:
     parent_type, separator, parent_id = value.partition(":")
     if not separator or not parent_id:
@@ -271,8 +289,10 @@ def create_note(
     payload: NoteCreateRequest,
     repository: Annotated[NoteRepositoryProtocol, Depends(get_notes_repository)],
     user_id: Annotated[str, Depends(get_current_user_id)],
+    embedding_service: Annotated[EmbeddingService, Depends(get_embedding_service)],
 ) -> NoteResponse:
     record = repository.create(_create_input(payload), user_id=user_id)
+    _embed_note_best_effort(embedding_service, record)
     return _note_response(record)
 
 
@@ -353,10 +373,12 @@ def update_note(
     categories: Annotated[CategoryRepositoryProtocol, Depends(get_categories_repository)],
     ratings: Annotated[RatingRepositoryProtocol, Depends(get_ratings_repository)],
     user_id: Annotated[str, Depends(get_current_user_id)],
+    embedding_service: Annotated[EmbeddingService, Depends(get_embedding_service)],
 ) -> NoteResponse:
     record = repository.update(note_id, _update_input(payload))
     if record is None:
         raise ApiError(404, "not_found", "Note not found", {"id": note_id})
+    _embed_note_best_effort(embedding_service, record)
     return _enrich_notes(
         [record],
         categories=categories,

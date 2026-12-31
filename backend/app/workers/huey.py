@@ -68,6 +68,7 @@ def _noop_ingest_handler(job: JobRecord) -> None:
 
 _handler_lock = threading.Lock()
 _ingest_handler: JobHandler | None = None
+_embedding_backfill_handler: JobHandler | None = None
 
 
 def get_ingest_handler() -> JobHandler:
@@ -81,6 +82,19 @@ def set_ingest_handler(handler: JobHandler | None) -> None:
     global _ingest_handler
     with _handler_lock:
         _ingest_handler = handler
+
+
+def get_embedding_backfill_handler() -> JobHandler | None:
+    with _handler_lock:
+        return _embedding_backfill_handler
+
+
+def set_embedding_backfill_handler(handler: JobHandler | None) -> None:
+    """Set the embedding backfill handler the worker task executes."""
+
+    global _embedding_backfill_handler
+    with _handler_lock:
+        _embedding_backfill_handler = handler
 
 
 @lru_cache(maxsize=1)
@@ -115,6 +129,23 @@ def _default_handler_for(service: JobService) -> JobHandler:
     )
 
 
+def _default_embedding_backfill_handler(_service: JobService) -> JobHandler:
+    from app.graph.driver import Neo4jClient
+    from app.search.backfill import EmbeddingBackfillJobHandler
+    from app.search.factory import build_embedding_service
+    from app.storage import create_blob_store
+
+    settings = Settings()
+    client = Neo4jClient.from_settings(settings)
+    blob_store = create_blob_store(settings)
+    embedding_service = build_embedding_service(
+        settings,
+        client=client,
+        blob_store=blob_store,
+    )
+    return EmbeddingBackfillJobHandler(embedding_service)
+
+
 def _resolve_handler(service: JobService) -> JobHandler:
     with _handler_lock:
         override = _ingest_handler
@@ -123,18 +154,36 @@ def _resolve_handler(service: JobService) -> JobHandler:
     return _default_handler_for(service)
 
 
+def _resolve_embedding_backfill_handler(service: JobService) -> JobHandler:
+    override = get_embedding_backfill_handler()
+    if override is not None:
+        return override
+    return _default_embedding_backfill_handler(service)
+
+
 def register_tasks(
     target_huey: SqliteHuey,
     *,
     service_provider: Callable[[], JobService] | None = None,
     handler_provider: Callable[[], JobHandler] | None = None,
+    backfill_handler_provider: Callable[[], JobHandler] | None = None,
 ) -> Any:
-    """Register the ingestion worker task on a Huey instance."""
+    """Register the worker task dispatching ingestion and backfill jobs."""
 
     @target_huey.task()
     def run_ingest_job(job_id: str) -> None:
         service = service_provider() if service_provider is not None else get_job_service()
-        handler = handler_provider() if handler_provider is not None else _resolve_handler(service)
+        record = service.get_job(job_id)
+        if record is not None and record.kind == "embedding_backfill":
+            handler = (
+                backfill_handler_provider()
+                if backfill_handler_provider is not None
+                else _resolve_embedding_backfill_handler(service)
+            )
+        else:
+            handler = (
+                handler_provider() if handler_provider is not None else _resolve_handler(service)
+            )
         service.execute_job(job_id, handler)
 
     return run_ingest_job
