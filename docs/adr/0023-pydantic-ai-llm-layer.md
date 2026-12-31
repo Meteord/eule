@@ -20,6 +20,14 @@ PydanticAI is a model-agnostic agent framework from the Pydantic team. It fits t
 
 **Tests use PydanticAI's test models.** Scripted `FunctionModel` scenarios cover tool calls, refinement, caps and malformed tool calls; `TestModel` covers fast structural tests; `Agent.override(model=...)` swaps models per test and `ALLOW_MODEL_REQUESTS = False` blocks accidental network calls. No custom fake provider protocol is needed.
 
+## Considered alternatives
+
+- **Neo4j MCP servers with PydanticAI's MCP toolset.** Easy to wire (Neo4j documents a PydanticAI + MCP integration), but the Cypher MCP tools expose schema and raw read/write Cypher to the model in a separate process. That conflicts with ADR 0022's typed, read-only, capped tools and evidence gates. Kept for development-time exploration only; not part of `/ask`.
+- **Neo4j's `neo4j-graphrag-python` package.** Its `VectorCypherRetriever`/`HybridCypherRetriever` (vector/fulltext hit plus a `retrieval_query` traversal) fit the anchor → one-hop part of graph-aware retrieval (ADR 0020) and are evaluated as an implementation option in #53 behind the walk service if they cleanly return the typed nodes and paths we need. They do not replace the hybrid search service (#38) with its multi-space fusion, grouping and debug output, and `SimpleKGPipeline` (LLM-extracted entities and relations) is not used because it would build the second graph ADR 0020 rejects. `Text2CypherRetriever` remains a possible eval-gated, read-only experiment, not the default. The package requires Neo4j ≥ 5.18.1, satisfied by the `neo4j:5-community` compose image.
+- **Neo4j GDS Personalized PageRank.** If enabling the GDS plugin in the local compose stack is cheap, it is the first choice for the PPR walk variant in #58; otherwise a small Python implementation is enough at this library size. PPR remains eval-gated.
+- **LangGraph.** A better fit than PydanticAI when durable multi-turn sessions, checkpoint/resume, human-in-the-loop actions, parallel branches or multi-agent workflows appear; `langchain-neo4j` also provides Neo4j checkpoint savers. For the single-turn, bounded `/ask` loop it adds a second orchestration abstraction and a LangChain dependency without solving a current problem. Revisit when multi-turn/HITL work starts; then use LangGraph only as the outer graph with PydanticAI functions or agents as nodes, and keep operational conversation state out of the paper graph.
+- **Neo4j Aura Agents and hosted tools.** Not usable in the local-only, community-edition deployment (ADR 0014).
+
 ## Consequences
 
 - Less custom LLM plumbing: typed tools, structured outputs, tool-call loops, usage accounting and offline test doubles come from a maintained library that matches the project's Pydantic conventions.
@@ -27,3 +35,4 @@ PydanticAI is a model-agnostic agent framework from the Pydantic team. It fits t
 - OpenAI-compatible endpoints differ in tool-calling and structured-output support; the wrapper must set/validate model capability profiles and fail clearly rather than degrade silently.
 - The app depends on PydanticAI's API surface; the thin wrapper and app-owned policy keep the blast radius small for upgrades, and Logfire or harness features stay optional later additions.
 - Streaming and multi-turn conversations become additive framework features without reworking the provider layer.
+- Neo4j-native components (GraphRAG retrievers, GDS PageRank) are candidates behind our walk/search interfaces in #53 and #58, not dependencies of the core search or agent contracts.
