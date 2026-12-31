@@ -141,3 +141,84 @@ def test_blank_blob_dir_is_rejected(blob_dir: str, monkeypatch: pytest.MonkeyPat
         Settings(_env_file=None)
 
     assert "must not be empty" in str(exc_info.value)
+
+
+def test_queue_db_path_defaults_to_repository_var_directory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.queue_db_path == (REPO_ROOT / "var" / "queue.db").resolve()
+
+
+def test_queue_db_path_loads_and_resolves_like_blob_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_QUEUE_DB_PATH", "./custom/queue.db")
+    assert Settings(_env_file=None).queue_db_path == (REPO_ROOT / "custom" / "queue.db").resolve()
+
+    monkeypatch.setenv("EULE_QUEUE_DB_PATH", str(tmp_path / "queue.db"))
+    assert Settings(_env_file=None).queue_db_path == (tmp_path / "queue.db").resolve()
+
+
+@pytest.mark.parametrize("queue_db_path", ["", "   "])
+def test_blank_queue_db_path_is_rejected(
+    queue_db_path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_QUEUE_DB_PATH", queue_db_path)
+
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None)
+
+    assert "must not be empty" in str(exc_info.value)
+
+
+def test_job_retry_defaults_and_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+
+    defaults = Settings(_env_file=None)
+    assert defaults.job_max_attempts == 3
+    assert defaults.job_retry_base_delay_seconds == 5.0
+    assert defaults.job_retry_max_delay_seconds == 300.0
+    assert defaults.job_orphan_age_seconds == 300.0
+
+    monkeypatch.setenv("EULE_JOB_MAX_ATTEMPTS", "5")
+    monkeypatch.setenv("EULE_JOB_RETRY_BASE_DELAY_SECONDS", "2.5")
+    monkeypatch.setenv("EULE_JOB_RETRY_MAX_DELAY_SECONDS", "30")
+    monkeypatch.setenv("EULE_JOB_ORPHAN_AGE_SECONDS", "60")
+    configured = Settings(_env_file=None)
+    assert configured.job_max_attempts == 5
+    assert configured.job_retry_base_delay_seconds == 2.5
+    assert configured.job_retry_max_delay_seconds == 30.0
+    assert configured.job_orphan_age_seconds == 60.0
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EULE_JOB_MAX_ATTEMPTS", "0"),
+        ("EULE_JOB_RETRY_BASE_DELAY_SECONDS", "-1"),
+        ("EULE_JOB_RETRY_MAX_DELAY_SECONDS", "-1"),
+        ("EULE_JOB_ORPHAN_AGE_SECONDS", "-1"),
+    ],
+)
+def test_invalid_job_settings_are_rejected(
+    name: str, value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+def test_resolve_queue_db_path_without_neo4j_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import resolve_queue_db_path
+
+    monkeypatch.setenv("EULE_QUEUE_DB_PATH", "./var/test-queue.db")
+
+    assert resolve_queue_db_path() == (REPO_ROOT / "var" / "test-queue.db").resolve()

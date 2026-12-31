@@ -10,7 +10,61 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 
+DEFAULT_JOB_MAX_ATTEMPTS = 3
+DEFAULT_JOB_RETRY_BASE_DELAY_SECONDS = 5.0
+DEFAULT_JOB_RETRY_MAX_DELAY_SECONDS = 300.0
+DEFAULT_JOB_ORPHAN_AGE_SECONDS = 300.0
+
 _NEO4J_URI_SCHEMES = frozenset({"bolt", "bolt+s", "bolt+ssc", "neo4j", "neo4j+s", "neo4j+ssc"})
+
+
+def _settings_config() -> SettingsConfigDict:
+    return SettingsConfigDict(
+        env_prefix="EULE_",
+        env_file=DEFAULT_ENV_FILE,
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+
+def _resolve_local_path(value: object) -> Path:
+    if isinstance(value, Path):
+        raw = str(value)
+    elif isinstance(value, str):
+        raw = value
+    else:
+        raise ValueError("must be a filesystem path")
+    raw = raw.strip()
+    if not raw:
+        raise ValueError("must not be empty")
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        path = REPO_ROOT / path
+    return path.resolve()
+
+
+class _QueuePathSettings(BaseSettings):
+    """Minimal settings view for processes that only need the queue path.
+
+    Keeps worker module import independent of unrelated required settings such
+    as the Neo4j password while still honouring environment and root `.env`.
+    """
+
+    model_config = _settings_config()
+
+    queue_db_path: Path = _resolve_local_path("./var/queue.db")
+
+    @field_validator("queue_db_path", mode="before")
+    @classmethod
+    def _validate_queue_db_path(cls, value: object) -> Path:
+        return _resolve_local_path(value)
+
+
+def resolve_queue_db_path() -> Path:
+    """Resolve the configured queue database path without loading full settings."""
+
+    return _QueuePathSettings().queue_db_path
 
 
 class Settings(BaseSettings):
@@ -21,35 +75,23 @@ class Settings(BaseSettings):
     directory so running from backend/ or the repository root behaves the same.
     """
 
-    model_config = SettingsConfigDict(
-        env_prefix="EULE_",
-        env_file=DEFAULT_ENV_FILE,
-        env_file_encoding="utf-8",
-        case_sensitive=False,
-        extra="ignore",
-    )
+    model_config = _settings_config()
 
     neo4j_uri: str = Field(default="bolt://localhost:7687")
     neo4j_user: str = Field(default="neo4j")
     neo4j_password: SecretStr
     blob_dir: Path = Field(default=REPO_ROOT / "var" / "blobs")
+    queue_db_path: Path = Field(default=REPO_ROOT / "var" / "queue.db")
 
-    @field_validator("blob_dir", mode="before")
+    job_max_attempts: int = Field(default=DEFAULT_JOB_MAX_ATTEMPTS, ge=1)
+    job_retry_base_delay_seconds: float = Field(default=DEFAULT_JOB_RETRY_BASE_DELAY_SECONDS, ge=0)
+    job_retry_max_delay_seconds: float = Field(default=DEFAULT_JOB_RETRY_MAX_DELAY_SECONDS, ge=0)
+    job_orphan_age_seconds: float = Field(default=DEFAULT_JOB_ORPHAN_AGE_SECONDS, ge=0)
+
+    @field_validator("blob_dir", "queue_db_path", mode="before")
     @classmethod
-    def _validate_blob_dir(cls, value: object) -> Path:
-        if isinstance(value, Path):
-            raw = str(value)
-        elif isinstance(value, str):
-            raw = value
-        else:
-            raise ValueError("must be a filesystem path")
-        raw = raw.strip()
-        if not raw:
-            raise ValueError("must not be empty")
-        path = Path(raw).expanduser()
-        if not path.is_absolute():
-            path = REPO_ROOT / path
-        return path.resolve()
+    def _validate_local_path(cls, value: object) -> Path:
+        return _resolve_local_path(value)
 
     @field_validator("neo4j_uri")
     @classmethod

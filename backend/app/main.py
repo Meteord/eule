@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from app.api.categories import router as categories_router
 from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
+from app.api.jobs import router as jobs_router
 from app.api.notes import router as notes_router
 from app.api.papers import router as papers_router
 from app.api.ratings import router as ratings_router
@@ -18,6 +19,7 @@ from app.graph.notes import NoteRepositoryProtocol, NotesRepository
 from app.graph.papers import PaperRepositoryProtocol, PapersRepository
 from app.graph.ratings import RatingRepositoryProtocol, RatingsRepository
 from app.graph.schema import apply_schema
+from app.workers.jobs import JobService
 
 API_V1_PREFIX = "/api/v1"
 
@@ -44,6 +46,7 @@ def create_app(
     notes_repository: NoteRepositoryProtocol | None = None,
     categories_repository: CategoryRepositoryProtocol | None = None,
     ratings_repository: RatingRepositoryProtocol | None = None,
+    job_service: JobService | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -73,6 +76,8 @@ def create_app(
         app.state.notes_repository = notes_repository or NotesRepository(client)
         app.state.categories_repository = categories_repository or CategoriesRepository(client)
         app.state.ratings_repository = ratings_repository or RatingsRepository(client)
+        app.state.job_service = job_service
+        app.state.settings = resolved_settings
         try:
             yield
         finally:
@@ -89,6 +94,7 @@ def create_app(
     register_error_handlers(app)
     app.include_router(health_router, prefix=API_V1_PREFIX)
     app.include_router(papers_router, prefix=API_V1_PREFIX)
+    app.include_router(jobs_router, prefix=API_V1_PREFIX)
     app.include_router(notes_router, prefix=API_V1_PREFIX)
     app.include_router(categories_router, prefix=API_V1_PREFIX)
     app.include_router(ratings_router, prefix=API_V1_PREFIX)
