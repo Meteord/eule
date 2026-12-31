@@ -15,7 +15,7 @@ This document is the entry point. Decisions with long-term consequences are reco
 - Knowledge graph in Neo4j: papers, authors, sections, chunks, figures, notes, categories, citation edges, ratings.
 - Multi-space embeddings (text and multimodal image) with hybrid retrieval: Neo4j full-text plus vector search fused with Reciprocal Rank Fusion, including finding figures with text queries.
 - Vue SPA: search, paper detail, note editor, categories, ingestion status.
-- Local development: host processes (`uv`, `pnpm`) and a Podman compose stack for Neo4j and GROBID.
+- Local development: host processes (`uv`, `pnpm`) and a Podman compose stack for Neo4j, RustFS and GROBID.
 
 ### Deferred / out of scope for the first iteration
 
@@ -36,7 +36,7 @@ flowchart LR
     worker["Ingestion worker"]
     neo4j[("Neo4j 5")]
     queue[("SQLite job queue")]
-    blobs[("Blob volume<br/>PDFs, figure crops")]
+    blobs[("Blob store (RustFS / S3)<br/>PDFs, figure crops")]
     grobid["GROBID"]
     mistral["Mistral OCR API"]
     embed["Embedding provider API"]
@@ -55,20 +55,21 @@ flowchart LR
     worker --> embed
 ```
 
-| Component          | Location                                      | Responsibility                                                                                                                                              |
-| ------------------ | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api`              | `backend/app/api/`                            | REST API. Reads and writes Neo4j, enqueues ingestion jobs, embeds queries and notes.                                                                        |
-| `worker`           | `backend/app/workers/`, `backend/app/ingest/` | Runs ingestion and embedding jobs: resolve, fetch, parse, structure, embed. Same code base as the API, separate process.                                    |
-| `storage`          | `backend/app/storage/`                        | `BlobStore` interface and filesystem implementation: SHA-256 content keys, streaming I/O, atomic writes, typed missing/corrupt errors. Paths stay internal. |
-| `web`              | `frontend/`                                   | Vue 3 SPA (Vuetify 3), served by the Vite dev server in development.                                                                                        |
-| `neo4j`            | `infra/compose.yaml`                          | The only knowledge store, including full-text and vector indexes.                                                                                           |
-| `sqlite`           | file on a local path (config)                 | Huey queue and operational ingestion job records (stage, state, attempts, timestamps, last error). Not a system of record.                                  |
-| `blobs`            | directory on a local path (config)            | PDFs and extracted figure images, content-addressed by SHA-256.                                                                                             |
-| `grobid`           | `infra/compose.yaml`                          | Scholarly PDF → TEI XML: header, sections, references, figure captions.                                                                                     |
-| Mistral OCR        | external API                                  | Fallback text extraction for scanned or hard PDFs.                                                                                                          |
-| Embedding provider | external API                                  | Embeddings for all registered spaces. Provider chosen at implementation time.                                                                               |
+| Component          | Location                                      | Responsibility                                                                                                                                                                                       |
+| ------------------ | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api`              | `backend/app/api/`                            | REST API. Reads and writes Neo4j, enqueues ingestion jobs, embeds queries and notes.                                                                                                                 |
+| `worker`           | `backend/app/workers/`, `backend/app/ingest/` | Runs ingestion and embedding jobs: resolve, fetch, parse, structure, embed. Same code base as the API, separate process.                                                                             |
+| `storage`          | `backend/app/storage/`                        | `BlobStore` interface, filesystem and S3 implementations: SHA-256 content keys, streaming I/O with a bounded spool, typed missing/corrupt errors. Filesystem paths and S3 coordinates stay internal. |
+| `web`              | `frontend/`                                   | Vue 3 SPA (Vuetify 3), served by the Vite dev server in development.                                                                                                                                 |
+| `neo4j`            | `infra/compose.yaml`                          | The only knowledge store, including full-text and vector indexes.                                                                                                                                    |
+| `rustfs`           | `infra/compose.yaml`                          | Local S3-compatible object store (Apache-2.0) for blobs on the `rustfs_data` named volume; `rustfs-init` creates the configured bucket.                                                              |
+| `sqlite`           | file on a local path (config)                 | Huey queue and operational ingestion job records (stage, state, attempts, timestamps, last error). Not a system of record.                                                                           |
+| `blobs`            | RustFS/S3 endpoint or local path (config)     | PDFs and extracted figure images, content-addressed by SHA-256 (ADR 0019).                                                                                                                           |
+| `grobid`           | `infra/compose.yaml`                          | Scholarly PDF → TEI XML: header, sections, references, figure captions.                                                                                                                              |
+| Mistral OCR        | external API                                  | Fallback text extraction for scanned or hard PDFs.                                                                                                                                                   |
+| Embedding provider | external API                                  | Embeddings for all registered spaces. Provider chosen at implementation time.                                                                                                                        |
 
-Local development ports: SPA `5173` (proxies `/api` to `8000`), API `8000`, Neo4j `7687` (bolt) / `7474` (browser), GROBID `8070`. Container ports are bound to `127.0.0.1` only; the API is unauthenticated and must stay local (ADR 0006, ADR 0014).
+Local development ports: SPA `5173` (proxies `/api` to `8000`), API `8000`, Neo4j `7687` (bolt) / `7474` (browser), GROBID `8070`, RustFS S3 API `9000` / console `9001`. Container ports are bound to `127.0.0.1` only; the API is unauthenticated and must stay local (ADR 0006, ADR 0014).
 
 ## 3. Data model
 
@@ -153,7 +154,7 @@ All sources implement one adapter interface that resolves a request into a paper
 Each stage is a job step with recorded status and error; the paper's `status` reflects the furthest stage reached. Jobs are idempotent: re-running a paper replaces its derived subgraph and reuses unchanged blobs.
 
 1. **resolve** — determine identity, find or create the `Paper` (upsert), merge automatic metadata into `auto_*` without overwriting non-empty fields with empty ones; refresh effective fields only where not listed in `manual_fields` (ADR 0016).
-2. **fetch** — download the PDF if necessary, store it in the blob store keyed by SHA-256, record `pdf_blob` (ADR 0011).
+2. **fetch** — download the PDF if necessary, store it in the blob store keyed by SHA-256, record `pdf_blob` (ADR 0019).
 3. **parse** — run GROBID (ADR 0008). Quality gate: GROBID error/timeout, body text below a configured token threshold, or no usable text layer → fall back to Mistral OCR (pages rendered with PyMuPDF, OCR returns Markdown per page). PyMuPDF always handles embedded-image extraction and figure crops; GROBID supplies figure captions and coordinates when available.
 4. **structure** — write `Author`, `Section`, `Chunk` and `Figure` nodes; parse the reference list (GROBID path) into `CITES {source: "parsed"}` edges and stub papers through the derived structure writer (`replace_paper_structure`). Match old and new sections/figures to preserve UUIDs (ADR 0016), replace chunks, detach notes from unmatched parents to the paper with `detached_from_*` snapshot properties, and never touch manual citations, manual metadata, categories, ratings or notes on matched anchors. The writer validates its input, runs in one transaction and rolls back completely on failure.
 5. **embed** — compute vectors for every registered space: chunks, paper title+abstract, figure captions/OCR text (text spaces), figure crops (image spaces). Notes are embedded by the API on write and by a backfill job when a space is added.
@@ -282,13 +283,13 @@ Development: the Vite dev server proxies `/api` to `http://localhost:8000`.
 
 Prerequisites: Podman with a compose provider (`podman compose`, or `podman-compose`), `uv`, Python 3.12+, `pnpm`, Node LTS.
 
-- `infra/compose.yaml` runs `neo4j` (5 community, named volume) and `grobid`; ports bind to `127.0.0.1`. On SELinux hosts, extra bind mounts need `:Z` relabeling.
-- Configuration is environment-based with the `EULE_` prefix, loaded from a root `.env` file (see `.env.example`); secrets are never committed: Neo4j password, `EULE_MISTRAL_API_KEY`, embedding provider key. Compose reads the same root `.env` via `--env-file`.
+- `infra/compose.yaml` runs `neo4j` (5 community, named volume), `rustfs` (S3-compatible object store, named volume) and `grobid`; the one-shot `rustfs-init` service waits for RustFS health and creates the configured bucket. Ports bind to `127.0.0.1`. On SELinux hosts, extra bind mounts need `:Z` relabeling.
+- Configuration is environment-based with the `EULE_` prefix, loaded from a root `.env` file (see `.env.example`); secrets are never committed: Neo4j password, RustFS access/secret keys, `EULE_MISTRAL_API_KEY`, embedding provider key. Compose reads the same root `.env` via `--env-file`.
 - Development runs on the host: API (`uv run fastapi dev`), worker (`uv run huey_consumer ...`), frontend (`pnpm dev`).
-- Storage: Neo4j data volume, blob directory (`EULE_BLOB_DIR`, default `var/blobs` relative to the repository root), SQLite queue/job database (`EULE_QUEUE_DB_PATH`, default `var/queue.db`, not backed up). Blobs are content-addressed by SHA-256 and sharded on disk behind the storage module; writes stream to a temporary file and rename atomically, and readers stream without loading the file into memory. The SQLite database uses WAL mode and short transactions so the API and worker share it; losing it only loses pending jobs and operational job history.
-- Backups: `neo4j-admin database dump` through the compose service plus a copy of the blob directory.
+- Storage: Neo4j data volume; blob store selected by `EULE_BLOB_BACKEND` — the local stack and `.env.example` use `s3` against RustFS on the `rustfs_data` volume, while `filesystem` remains supported for offline/tests with `EULE_BLOB_DIR` (default `var/blobs`). Both backends share the content-addressed SHA-256 contract: writes hash into a bounded temporary spool before upload, reads verify against the key before streaming, duplicate writes are idempotent, and missing/corrupt blobs raise typed errors (ADR 0019). SQLite queue/job database (`EULE_QUEUE_DB_PATH`, default `var/queue.db`, not backed up) uses WAL mode and short transactions so the API and worker share it; losing it only loses pending jobs and operational job history.
+- Backups: `neo4j-admin database dump` through the compose service plus the RustFS data volume (or `EULE_BLOB_DIR` when using the filesystem backend).
 
-Future (out of scope now): `Containerfile`s for API and worker, Caddy for TLS and same-origin serving, S3-compatible blob storage behind the storage interface, managed Neo4j, authentication; any OCI runtime works (ADR 0014).
+Future (out of scope now): `Containerfile`s for API and worker, Caddy for TLS and same-origin serving, managed Neo4j, authentication, migration tooling and blob garbage collection; any OCI runtime works (ADR 0014).
 
 ### Configuration reference
 

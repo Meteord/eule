@@ -1,6 +1,6 @@
 # 0011. Blob storage on the filesystem behind an interface
 
-- Status: Accepted
+- Status: Superseded by [ADR 0019](0019-s3-compatible-blob-storage.md)
 - Date: 2026-12-31
 
 ## Context

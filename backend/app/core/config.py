@@ -1,9 +1,12 @@
 """Application settings loaded from EULE_* environment variables."""
 
+import re
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
+from urllib.parse import urlparse
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/app/core/config.py -> repository root
@@ -16,6 +19,8 @@ DEFAULT_JOB_RETRY_MAX_DELAY_SECONDS = 300.0
 DEFAULT_JOB_ORPHAN_AGE_SECONDS = 300.0
 
 _NEO4J_URI_SCHEMES = frozenset({"bolt", "bolt+s", "bolt+ssc", "neo4j", "neo4j+s", "neo4j+ssc"})
+_S3_ENDPOINT_SCHEMES = frozenset({"http", "https"})
+_BUCKET_PATTERN = re.compile(r"\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\Z")
 
 
 def _settings_config() -> SettingsConfigDict:
@@ -80,7 +85,13 @@ class Settings(BaseSettings):
     neo4j_uri: str = Field(default="bolt://localhost:7687")
     neo4j_user: str = Field(default="neo4j")
     neo4j_password: SecretStr
+    blob_backend: Literal["filesystem", "s3"] = Field(default="filesystem")
     blob_dir: Path = Field(default=REPO_ROOT / "var" / "blobs")
+    blob_s3_endpoint_url: str | None = Field(default=None)
+    blob_s3_bucket: str | None = Field(default=None)
+    blob_s3_region: str = Field(default="us-east-1")
+    blob_s3_access_key: SecretStr | None = Field(default=None)
+    blob_s3_secret_key: SecretStr | None = Field(default=None)
     queue_db_path: Path = Field(default=REPO_ROOT / "var" / "queue.db")
 
     job_max_attempts: int = Field(default=DEFAULT_JOB_MAX_ATTEMPTS, ge=1)
@@ -88,10 +99,103 @@ class Settings(BaseSettings):
     job_retry_max_delay_seconds: float = Field(default=DEFAULT_JOB_RETRY_MAX_DELAY_SECONDS, ge=0)
     job_orphan_age_seconds: float = Field(default=DEFAULT_JOB_ORPHAN_AGE_SECONDS, ge=0)
 
+    @field_validator("blob_backend", mode="before")
+    @classmethod
+    def _validate_blob_backend(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("must be either 'filesystem' or 's3'")
+        normalized = value.strip().lower()
+        if normalized not in {"filesystem", "s3"}:
+            raise ValueError("must be either 'filesystem' or 's3'")
+        return normalized
+
     @field_validator("blob_dir", "queue_db_path", mode="before")
     @classmethod
     def _validate_local_path(cls, value: object) -> Path:
         return _resolve_local_path(value)
+
+    @field_validator("blob_s3_endpoint_url", mode="before")
+    @classmethod
+    def _validate_blob_s3_endpoint_url(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("must be an http:// or https:// URL with a host")
+        raw = value.strip()
+        if not raw:
+            return None
+        parsed = urlparse(raw)
+        if (
+            parsed.scheme not in _S3_ENDPOINT_SCHEMES
+            or not parsed.netloc
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("must be an http:// or https:// URL with a host and no path")
+        return raw.rstrip("/")
+
+    @field_validator("blob_s3_bucket", mode="before")
+    @classmethod
+    def _validate_blob_s3_bucket(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError(
+                "must be a valid S3 bucket name (3-63 lowercase letters, digits, dots or hyphens)"
+            )
+        raw = value.strip()
+        if not raw:
+            return None
+        if _BUCKET_PATTERN.fullmatch(raw) is None or ".." in raw:
+            raise ValueError(
+                "must be a valid S3 bucket name (3-63 lowercase letters, digits, dots or hyphens)"
+            )
+        return raw
+
+    @field_validator("blob_s3_region")
+    @classmethod
+    def _validate_blob_s3_region(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be empty")
+        return value
+
+    @field_validator("blob_s3_access_key", "blob_s3_secret_key", mode="before")
+    @classmethod
+    def _validate_blob_s3_credential(cls, value: object) -> SecretStr | None:
+        if value is None:
+            return None
+        if isinstance(value, SecretStr):
+            secret = value.get_secret_value()
+        elif isinstance(value, str):
+            secret = value
+        else:
+            raise ValueError("must be a string")
+        if not secret.strip():
+            return None
+        return value if isinstance(value, SecretStr) else SecretStr(secret)
+
+    @model_validator(mode="after")
+    def _validate_blob_backend_settings(self) -> "Settings":
+        if self.blob_backend != "s3":
+            return self
+        missing: list[str] = []
+        if self.blob_s3_endpoint_url is None:
+            missing.append("EULE_BLOB_S3_ENDPOINT_URL")
+        if self.blob_s3_bucket is None:
+            missing.append("EULE_BLOB_S3_BUCKET")
+        if self.blob_s3_access_key is None:
+            missing.append("EULE_BLOB_S3_ACCESS_KEY")
+        if self.blob_s3_secret_key is None:
+            missing.append("EULE_BLOB_S3_SECRET_KEY")
+        if missing:
+            raise ValueError(
+                "S3 blob backend (EULE_BLOB_BACKEND=s3) requires: " + ", ".join(missing)
+            )
+        return self
 
     @field_validator("neo4j_uri")
     @classmethod

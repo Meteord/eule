@@ -19,6 +19,7 @@ from app.graph.notes import NoteRepositoryProtocol, NotesRepository
 from app.graph.papers import PaperRepositoryProtocol, PapersRepository
 from app.graph.ratings import RatingRepositoryProtocol, RatingsRepository
 from app.graph.schema import apply_schema
+from app.storage import BlobStore, create_blob_store
 from app.workers.jobs import JobService
 
 API_V1_PREFIX = "/api/v1"
@@ -47,6 +48,7 @@ def create_app(
     categories_repository: CategoryRepositoryProtocol | None = None,
     ratings_repository: RatingRepositoryProtocol | None = None,
     job_service: JobService | None = None,
+    blob_store: BlobStore | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -58,6 +60,10 @@ def create_app(
             resolved_settings = resolved_settings or get_settings()
             client = Neo4jClient.from_settings(resolved_settings)
             uri = resolved_settings.neo4j_uri
+
+        resolved_blob_store = blob_store
+        if resolved_blob_store is None and resolved_settings is not None:
+            resolved_blob_store = create_blob_store(resolved_settings)
 
         try:
             client.verify_connectivity()
@@ -77,6 +83,7 @@ def create_app(
         app.state.categories_repository = categories_repository or CategoriesRepository(client)
         app.state.ratings_repository = ratings_repository or RatingsRepository(client)
         app.state.job_service = job_service
+        app.state.blob_store = resolved_blob_store
         app.state.settings = resolved_settings
         try:
             yield

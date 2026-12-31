@@ -222,3 +222,196 @@ def test_resolve_queue_db_path_without_neo4j_password(monkeypatch: pytest.Monkey
     monkeypatch.setenv("EULE_QUEUE_DB_PATH", "./var/test-queue.db")
 
     assert resolve_queue_db_path() == (REPO_ROOT / "var" / "test-queue.db").resolve()
+
+
+def _set_valid_s3_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_BLOB_BACKEND", "s3")
+    monkeypatch.setenv("EULE_BLOB_S3_ENDPOINT_URL", "http://localhost:9000/")
+    monkeypatch.setenv("EULE_BLOB_S3_BUCKET", "eule-blobs")
+    monkeypatch.setenv("EULE_BLOB_S3_ACCESS_KEY", "access-key")
+    monkeypatch.setenv("EULE_BLOB_S3_SECRET_KEY", "secret-key")
+
+
+def test_blob_backend_defaults_to_filesystem_without_s3_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.blob_backend == "filesystem"
+    assert settings.blob_s3_endpoint_url is None
+    assert settings.blob_s3_bucket is None
+    assert settings.blob_s3_region == "us-east-1"
+    assert settings.blob_s3_access_key is None
+    assert settings.blob_s3_secret_key is None
+
+
+@pytest.mark.parametrize("backend", ["filesystem", "FILESYSTEM", " s3 "])
+def test_blob_backend_accepts_supported_values(
+    backend: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if backend.strip().lower() == "s3":
+        _set_valid_s3_environment(monkeypatch)
+        monkeypatch.setenv("EULE_BLOB_BACKEND", backend)
+    else:
+        monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+        monkeypatch.setenv("EULE_BLOB_BACKEND", backend)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.blob_backend == backend.strip().lower()
+
+
+@pytest.mark.parametrize("backend", ["", "minio", "S4", "local"])
+def test_invalid_blob_backend_is_rejected(backend: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_BLOB_BACKEND", backend)
+
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None)
+
+    assert "filesystem" in str(exc_info.value)
+    assert "s3" in str(exc_info.value)
+
+
+def test_valid_s3_settings_load_and_normalize(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_valid_s3_environment(monkeypatch)
+    monkeypatch.setenv("EULE_BLOB_S3_REGION", " eu-central-1 ")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.blob_backend == "s3"
+    assert settings.blob_s3_endpoint_url == "http://localhost:9000"
+    assert settings.blob_s3_bucket == "eule-blobs"
+    assert settings.blob_s3_region == "eu-central-1"
+    assert settings.blob_s3_access_key is not None
+    assert settings.blob_s3_access_key.get_secret_value() == "access-key"
+    assert settings.blob_s3_secret_key is not None
+    assert settings.blob_s3_secret_key.get_secret_value() == "secret-key"
+
+
+def test_s3_secrets_are_not_in_settings_repr(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_valid_s3_environment(monkeypatch)
+    monkeypatch.setenv("EULE_BLOB_S3_ACCESS_KEY", "super-access-value")
+    monkeypatch.setenv("EULE_BLOB_S3_SECRET_KEY", "super-secret-value")
+
+    settings = Settings(_env_file=None)
+
+    assert "super-access-value" not in repr(settings)
+    assert "super-secret-value" not in repr(settings)
+    assert "super-access-value" not in str(settings)
+    assert "super-secret-value" not in str(settings)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected_variable"),
+    [
+        ("EULE_BLOB_S3_ENDPOINT_URL", "EULE_BLOB_S3_ENDPOINT_URL"),
+        ("EULE_BLOB_S3_BUCKET", "EULE_BLOB_S3_BUCKET"),
+        ("EULE_BLOB_S3_ACCESS_KEY", "EULE_BLOB_S3_ACCESS_KEY"),
+        ("EULE_BLOB_S3_SECRET_KEY", "EULE_BLOB_S3_SECRET_KEY"),
+    ],
+)
+def test_s3_backend_rejects_missing_settings_with_clear_error(
+    name: str, expected_variable: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_valid_s3_environment(monkeypatch)
+    monkeypatch.delenv(name)
+
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None)
+
+    assert "EULE_BLOB_BACKEND=s3" in str(exc_info.value)
+    assert expected_variable in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "EULE_BLOB_S3_ENDPOINT_URL",
+        "EULE_BLOB_S3_BUCKET",
+        "EULE_BLOB_S3_ACCESS_KEY",
+        "EULE_BLOB_S3_SECRET_KEY",
+    ],
+)
+def test_s3_backend_rejects_blank_settings_as_missing(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_valid_s3_environment(monkeypatch)
+    monkeypatch.setenv(name, "   ")
+
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None)
+
+    assert name in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "localhost:9000",
+        "ftp://localhost:9000",
+        "http://",
+        "http://user:pass@localhost:9000",  # pragma: allowlist secret
+        "http://localhost:9000/path",
+        "http://localhost:9000?query=1",
+        "not-a-url",
+    ],
+)
+def test_invalid_s3_endpoint_url_is_rejected(
+    endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_valid_s3_environment(monkeypatch)
+    monkeypatch.setenv("EULE_BLOB_S3_ENDPOINT_URL", endpoint)
+
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None)
+
+    assert "http:// or https://" in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "bucket",
+    ["ab", "a" * 64, "Eule-blobs", "eule_blobs", "-eule", "eule-", "eule..blobs", "eule blobs"],
+)
+def test_invalid_s3_bucket_is_rejected(bucket: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_valid_s3_environment(monkeypatch)
+    monkeypatch.setenv("EULE_BLOB_S3_BUCKET", bucket)
+
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None)
+
+    assert "bucket name" in str(exc_info.value)
+
+
+def test_blank_s3_region_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_valid_s3_environment(monkeypatch)
+    monkeypatch.setenv("EULE_BLOB_S3_REGION", " ")
+
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None)
+
+    assert "must not be empty" in str(exc_info.value)
+
+
+def test_filesystem_backend_ignores_absent_s3_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_BLOB_BACKEND", "filesystem")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.blob_backend == "filesystem"
+    assert settings.blob_s3_bucket is None
+
+
+def test_example_env_file_is_valid_and_selects_s3_backend() -> None:
+    settings = Settings(_env_file=REPO_ROOT / ".env.example")
+
+    assert settings.blob_backend == "s3"
+    assert settings.blob_s3_endpoint_url == "http://localhost:9000"
+    assert settings.blob_s3_bucket == "eule-blobs"
+    assert settings.blob_s3_region == "us-east-1"
+    assert settings.blob_s3_access_key is not None
+    assert settings.blob_s3_secret_key is not None

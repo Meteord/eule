@@ -1,3 +1,5 @@
+import hashlib
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -6,6 +8,8 @@ from fastapi.testclient import TestClient
 from app.core.config import Settings
 from app.graph.driver import Neo4jClient
 from app.main import create_app
+from app.storage import FilesystemBlobStore, S3BlobStore
+from tests.fake_s3 import FakeS3Client
 from tests.fakes import FakeNeo4jClient, noop_schema_bootstrap
 
 
@@ -115,3 +119,56 @@ def test_from_settings_creates_driver_with_credentials(monkeypatch: pytest.Monke
     assert captured["connection_timeout"] > 0
     assert captured["connection_acquisition_timeout"] > 0
     assert isinstance(client, Neo4jClient)
+
+
+def test_startup_creates_configured_filesystem_blob_store(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,
+        neo4j_password="test-password",  # pragma: allowlist secret
+        blob_backend="filesystem",
+        blob_dir=tmp_path / "blobs",
+    )
+    fake = FakeNeo4jClient()
+    app = create_app(settings=settings, neo4j_client=fake, schema_bootstrap=noop_schema_bootstrap)
+
+    with TestClient(app):
+        store = app.state.blob_store
+        assert isinstance(store, FilesystemBlobStore)
+        key = store.put_bytes(b"api blob")
+        assert store.read_bytes(key) == b"api blob"
+        assert (tmp_path / "blobs").is_dir()
+
+
+def test_startup_creates_configured_s3_blob_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_client = FakeS3Client(buckets={"eule-blobs"})
+    monkeypatch.setattr("app.storage.s3.boto3.client", lambda *args, **kwargs: fake_client)
+    settings = Settings(
+        _env_file=None,
+        neo4j_password="test-password",  # pragma: allowlist secret
+        blob_backend="s3",
+        blob_s3_endpoint_url="http://localhost:9000",
+        blob_s3_bucket="eule-blobs",
+        blob_s3_access_key="access",  # pragma: allowlist secret
+        blob_s3_secret_key="secret",  # pragma: allowlist secret
+    )
+    fake = FakeNeo4jClient()
+    app = create_app(settings=settings, neo4j_client=fake, schema_bootstrap=noop_schema_bootstrap)
+
+    with TestClient(app):
+        store = app.state.blob_store
+        assert isinstance(store, S3BlobStore)
+        key = store.put_bytes(b"api blob")
+        assert key == hashlib.sha256(b"api blob").hexdigest()
+        assert store.read_bytes(key) == b"api blob"
+
+
+def test_injected_blob_store_is_used(tmp_path: Path) -> None:
+    store = FilesystemBlobStore(tmp_path / "injected")
+    app = create_app(
+        neo4j_client=FakeNeo4jClient(),
+        schema_bootstrap=noop_schema_bootstrap,
+        blob_store=store,
+    )
+
+    with TestClient(app):
+        assert app.state.blob_store is store

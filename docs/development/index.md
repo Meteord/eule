@@ -20,7 +20,7 @@ backend/                 uv project: FastAPI app, worker, tests, evals
   tests/
   evals/                 retrieval evaluation queries and runner (to be added)
 docs/                    this documentation site (architecture.md, adr/, guide/, operations/, development/)
-infra/compose.yaml       Podman compose stack: neo4j + grobid
+infra/compose.yaml       Podman compose stack: neo4j + rustfs + grobid
 .env.example             documented environment variables
 .github/                 issue/PR templates, CI, Trivy and Docs workflows
 AGENTS.md                working instructions for coding agents
@@ -45,7 +45,7 @@ pre-commit run --all-files
 
 The hooks cover whitespace and file hygiene, YAML checks, secret scanning (detect-secrets), and ruff and ty for `backend/`. CI repeats the hooks, runs gitleaks over history and runs Trivy for vulnerabilities, misconfigurations and secrets.
 
-Backend and frontend commands (`uv sync`, `uv run fastapi dev`, `uv run pytest`, `uv run ruff check .`, `uv run ty check`, `pnpm install`, `pnpm dev`, `pnpm test`, `pnpm lint`) are listed in [`AGENTS.md`](https://github.com/Meteord/eule/blob/main/AGENTS.md) and [Operations → Local stack](../operations/local-stack.md). Containers are Podman only — never `docker`. Backend integration tests start a disposable Neo4j container with Podman and are skipped when Podman or the `neo4j:5-community` image is unavailable; the API applies the schema and seeds the local user at startup.
+Backend and frontend commands (`uv sync`, `uv run fastapi dev`, `uv run pytest`, `uv run ruff check .`, `uv run ty check`, `pnpm install`, `pnpm dev`, `pnpm test`, `pnpm lint`) are listed in [`AGENTS.md`](https://github.com/Meteord/eule/blob/main/AGENTS.md) and [Operations → Local stack](../operations/local-stack.md). Containers are Podman only — never `docker`. Backend integration tests start disposable Neo4j or RustFS containers with Podman and are skipped when Podman or the required image (`neo4j:5-community`, `rustfs/rustfs:1.1.0`) is unavailable; the API applies the schema and seeds the local user at startup.
 
 ## Workflow
 

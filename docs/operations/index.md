@@ -13,18 +13,19 @@ The first iteration has no authentication and no TLS. The API is unauthenticated
 
 ## What runs where
 
-| Component          | Runs as                                 | Purpose                                                       |
-| ------------------ | --------------------------------------- | ------------------------------------------------------------- |
-| `neo4j`            | Podman container (`infra/compose.yaml`) | The knowledge store: graph, full-text indexes, vector indexes |
-| `grobid`           | Podman container (`infra/compose.yaml`) | Primary scholarly PDF parser                                  |
-| API                | Host process (`uv run fastapi dev`)     | REST API under `/api/v1`                                      |
-| Worker             | Host process (`huey_consumer`)          | Ingestion and embedding jobs from the SQLite queue            |
-| SPA                | Host process (`pnpm dev`)               | Vue 3 frontend, proxies `/api` to the API                     |
-| Docs site          | Host process (`pnpm dev` in `docs/`)    | This VitePress site                                           |
-| Mistral OCR        | External API                            | Fallback text extraction for scanned or hard PDFs             |
-| Embedding provider | External API                            | Vectors for all registered embedding spaces                   |
+| Component          | Runs as                                 | Purpose                                                                                                     |
+| ------------------ | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `neo4j`            | Podman container (`infra/compose.yaml`) | The knowledge store: graph, full-text indexes, vector indexes                                               |
+| `rustfs`           | Podman container (`infra/compose.yaml`) | S3-compatible blob store for PDFs and figure crops (`rustfs_data` volume); `rustfs-init` creates the bucket |
+| `grobid`           | Podman container (`infra/compose.yaml`) | Primary scholarly PDF parser                                                                                |
+| API                | Host process (`uv run fastapi dev`)     | REST API under `/api/v1`                                                                                    |
+| Worker             | Host process (`huey_consumer`)          | Ingestion and embedding jobs from the SQLite queue                                                          |
+| SPA                | Host process (`pnpm dev`)               | Vue 3 frontend, proxies `/api` to the API                                                                   |
+| Docs site          | Host process (`pnpm dev` in `docs/`)    | This VitePress site                                                                                         |
+| Mistral OCR        | External API                            | Fallback text extraction for scanned or hard PDFs                                                           |
+| Embedding provider | External API                            | Vectors for all registered embedding spaces                                                                 |
 
-Ports: docs `5174`, SPA `5173`, API `8000`, Neo4j `7687` (bolt) / `7474` (browser), GROBID `8070`.
+Ports: docs `5174`, SPA `5173`, API `8000`, Neo4j `7687` (bolt) / `7474` (browser), GROBID `8070`, RustFS S3 API `9000` / console `9001` (all container ports bound to `127.0.0.1`).
 
 ## Sections
 
