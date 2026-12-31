@@ -9,6 +9,7 @@ from app.graph.notes import NoteRepositoryProtocol
 from app.graph.papers import PaperRepositoryProtocol
 from app.graph.ratings import RatingRepositoryProtocol
 from app.graph.schema import LOCAL_USER_ID
+from app.workers.jobs import JobService
 
 
 def get_papers_repository(request: Request) -> PaperRepositoryProtocol:
@@ -31,3 +32,14 @@ def get_current_user_id() -> str:
     """Return the acting user id; the seeded local user until auth exists (ADR 0006)."""
 
     return LOCAL_USER_ID
+
+
+def get_job_service(request: Request) -> JobService:
+    service = getattr(request.app.state, "job_service", None)
+    if service is None:
+        # Import lazily so API tests that do not touch jobs never create a queue.
+        from app.workers.huey import build_job_service
+
+        service = build_job_service(getattr(request.app.state, "settings", None))
+        request.app.state.job_service = service
+    return cast(JobService, service)

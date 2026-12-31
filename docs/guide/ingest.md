@@ -35,6 +35,14 @@ Each stage is a recorded job step; the paper's `status` reflects the furthest st
 
 Failures set `status = 'failed'` and `ingest_error`; the paper can be retried. Jobs are idempotent: re-ingesting replaces derived content and reuses blobs by content hash, while notes, categories, ratings, manual citations and manual metadata corrections stay untouched. Matching sections and figures keep their IDs so attached notes remain anchored; notes on sections or figures that disappear are moved to the paper with `detached_from_type`, `detached_from_id`, `detached_from_label` and `detached_from_snapshot` context ([ADR 0016](../adr/0016-reingest-preservation-and-stub-merge.md)). The structure write is atomic: invalid input or an error mid-write leaves the previous graph unchanged.
 
+## Jobs and retries
+
+Each paper has at most one active ingestion job. Asking to ingest a paper while its job is still queued, running or waiting to retry returns that existing job instead of starting a second one. `GET /api/v1/jobs/{id}` returns the operational record: `id`, `paper_id`, `stage`, `state`, `attempt_count`, `max_attempts`, timestamps (`created_at`, `updated_at`, `started_at`, `finished_at`, `next_attempt_at`) and `last_error`. Job state lives in the SQLite queue database, not in Neo4j ([ADR 0007](../adr/0007-async-ingestion-worker-and-queue.md)).
+
+- Transient failures (temporary upstream/network problems) retry with bounded exponential backoff; `state` is `retrying` and `next_attempt_at` shows when the next attempt is due.
+- Permanent failures stop immediately with `state = 'failed'` and the error recorded in `last_error`; the paper can still be re-requested deliberately.
+- If the worker process crashes while a job is running, recovery resets the orphaned job and re-enqueues papers left in a pending status. Losing the queue database only requires re-enqueueing incomplete papers; graph data is untouched.
+
 ## Good to know
 
 - Scanned or unusual PDFs take the Mistral OCR fallback; that sends the rendered pages to the Mistral API. Normal papers stay local at GROBID.

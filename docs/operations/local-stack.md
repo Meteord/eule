@@ -68,7 +68,7 @@ pnpm dev
 Local storage on the host:
 
 - `EULE_BLOB_DIR` (default `var/blobs` relative to the repository root) — PDFs and figure crops, content-addressed by SHA-256
-- `EULE_QUEUE_DB_PATH` (default `./var/queue.db`) — SQLite job queue, not a system of record
+- `EULE_QUEUE_DB_PATH` (default `./var/queue.db`) — SQLite Huey queue plus operational ingestion job records, shared by API and worker in WAL mode. Not a system of record; losing it only requires re-enqueueing papers still in a pending status (see [Configuration](./configuration.md#queue-database-and-job-runtime) and [Backups](./backups.md))
 
 ## Troubleshooting
 

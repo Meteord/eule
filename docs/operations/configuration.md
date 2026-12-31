@@ -17,16 +17,17 @@ cp .env.example .env
 
 ## Reference
 
-| Variable                                                   | Purpose                                                                                                                                            |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EULE_NEO4J_URI`, `EULE_NEO4J_USER`, `EULE_NEO4J_PASSWORD` | Neo4j connection (`bolt://localhost:7687` by default). The password is required by `infra/compose.yaml`; compose refuses to start without it.      |
-| `EULE_GROBID_URL`                                          | GROBID base URL (default `http://localhost:8070`)                                                                                                  |
-| `EULE_MISTRAL_API_KEY`, `EULE_MISTRAL_OCR_MODEL`           | Mistral OCR fallback for scanned or hard PDFs ([ADR 0008](../adr/0008-pdf-extraction-pipeline.md))                                                 |
-| `EULE_EMBEDDING_SPACES`                                    | JSON registry of embedding spaces: name → `{provider, model, dims, modalities}` ([ADR 0009](../adr/0009-embedding-spaces-and-hybrid-retrieval.md)) |
-| Provider-specific keys                                     | e.g. `EULE_VOYAGE_API_KEY`, `EULE_OPENAI_API_KEY` — whichever providers the registry names                                                         |
-| `EULE_BLOB_DIR`, `EULE_QUEUE_DB_PATH`                      | Local storage paths: blob directory (default `var/blobs`; relative paths resolve against the repository root) and SQLite queue file                |
-| `EULE_INGEST_*`                                            | Quality-gate thresholds and chunk size/overlap defaults                                                                                            |
-| `EULE_RETRIEVAL_*`                                         | `top_k`, RRF `k` (default 60), per-source limits                                                                                                   |
+| Variable                                                   | Purpose                                                                                                                                                      |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `EULE_NEO4J_URI`, `EULE_NEO4J_USER`, `EULE_NEO4J_PASSWORD` | Neo4j connection (`bolt://localhost:7687` by default). The password is required by `infra/compose.yaml`; compose refuses to start without it.                |
+| `EULE_GROBID_URL`                                          | GROBID base URL (default `http://localhost:8070`)                                                                                                            |
+| `EULE_MISTRAL_API_KEY`, `EULE_MISTRAL_OCR_MODEL`           | Mistral OCR fallback for scanned or hard PDFs ([ADR 0008](../adr/0008-pdf-extraction-pipeline.md))                                                           |
+| `EULE_EMBEDDING_SPACES`                                    | JSON registry of embedding spaces: name → `{provider, model, dims, modalities}` ([ADR 0009](../adr/0009-embedding-spaces-and-hybrid-retrieval.md))           |
+| Provider-specific keys                                     | e.g. `EULE_VOYAGE_API_KEY`, `EULE_OPENAI_API_KEY` — whichever providers the registry names                                                                   |
+| `EULE_BLOB_DIR`, `EULE_QUEUE_DB_PATH`                      | Local storage paths: blob directory (default `var/blobs`; relative paths resolve against the repository root) and SQLite queue/job database (`var/queue.db`) |
+| `EULE_JOB_*`                                               | Job retry and recovery tuning: `MAX_ATTEMPTS` (3), `RETRY_BASE_DELAY_SECONDS` (5), `RETRY_MAX_DELAY_SECONDS` (300), `ORPHAN_AGE_SECONDS` (300)               |
+| `EULE_INGEST_*`                                            | Quality-gate thresholds and chunk size/overlap defaults                                                                                                      |
+| `EULE_RETRIEVAL_*`                                         | `top_k`, RRF `k` (default 60), per-source limits                                                                                                             |
 
 ## Embedding spaces
 
@@ -40,6 +41,12 @@ cp .env.example .env
 ```
 
 The first set consists of `text` (text → text) and `image` (multimodal, text and images in one space). The `image` space is optional: without an image-capable provider, figures are indexed and searched through caption and OCR text only. Changing models means registering a new space (e.g. `text_v2`), creating its index, running the backfill job and switching queries — never changing dimensions in place.
+
+## Queue database and job runtime
+
+`EULE_QUEUE_DB_PATH` is the SQLite file shared by the API and worker. It holds the Huey queue tables and the operational `ingest_jobs` table with each job's id, paper id, stage, state (`queued`, `running`, `retrying`, `succeeded`, `failed`), attempt count, timestamps and last error. Job state is deliberately kept out of Neo4j and is **not** a system of record ([ADR 0007](../adr/0007-async-ingestion-worker-and-queue.md)): losing this file only loses queued work and job history, while papers, notes and other graph data remain intact.
+
+Both processes open short SQLite transactions with WAL mode and a busy timeout; the database enforces at most one active (non-terminal) ingestion job per paper with a partial unique index. Retrying a request while a job is active returns that job instead of creating a duplicate. Transient failures (`TransientJobError`, `TimeoutError`, `ConnectionError`) retry with exponential backoff up to `EULE_JOB_MAX_ATTEMPTS`; permanent failures (`PermanentJobError` and unknown errors) stop immediately with the error recorded. Recovery resets orphaned running jobs older than `EULE_JOB_ORPHAN_AGE_SECONDS` and re-enqueues papers left in a pending status (`queued`, `fetching`, `parsing`, `embedding`).
 
 ## Blob storage
 

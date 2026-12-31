@@ -13,7 +13,7 @@ Eule keeps state in two places plus its configuration. Back them up together:
 | Blob directory            | `EULE_BLOB_DIR` (default `var/blobs`)    | PDFs and figure crops, content-addressed by SHA-256                                    |
 | Configuration and secrets | root `.env`                              | Contains passwords and API keys; store securely, never in the repo                     |
 
-`EULE_QUEUE_DB_PATH` (the SQLite queue) is **not** a system of record. It only holds pending jobs; losing it loses queued work, which can be re-enqueued from paper status.
+`EULE_QUEUE_DB_PATH` (the SQLite queue/job database) is **not** a system of record. It holds Huey queue tasks and operational job records; losing it loses queued work and job history, but graph data remains intact. Recovery (`recover_pending_ingestion`) re-enqueues papers whose graph status is still pending and recovers active jobs without touching Neo4j data. Do not back it up expecting to restore job history; restart the worker and API on a clean database instead.
 
 ## Taking a backup
 
