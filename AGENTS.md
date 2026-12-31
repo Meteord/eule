@@ -14,6 +14,7 @@ docs/adr/                ADRs (index: docs/adr/README.md)
 infra/compose.yaml       Podman compose stack: neo4j + grobid
 .env.example             documented environment variables (copy to .env)
 .github/                 issue/PR templates, CI and Trivy workflows
+.coderabbit.yaml         CodeRabbit pull request review configuration
 .pre-commit-config.yaml  git hooks: secret scan, hygiene, YAML, ruff
 .secrets.baseline        detect-secrets baseline
 .yamllint.yml            yamllint configuration
