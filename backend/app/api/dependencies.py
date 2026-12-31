@@ -11,8 +11,11 @@ from app.graph.papers import PaperRepositoryProtocol
 from app.graph.ratings import RatingRepositoryProtocol
 from app.graph.schema import LOCAL_USER_ID
 from app.llm.service import LLMService
+from app.search.anchors import EntityAnchorService
+from app.search.related import RelatedPapersService
 from app.search.retrieval import SearchService
 from app.search.service import EmbeddingService
+from app.search.walk import GraphWalkService
 from app.storage.blobs import BlobStore
 from app.workers.jobs import JobService
 
@@ -69,6 +72,27 @@ def get_search_service(request: Request) -> SearchService:
     if service is None:
         raise RuntimeError("Search service is not configured")
     return cast(SearchService, service)
+
+
+def get_graph_walk_service(request: Request) -> GraphWalkService:
+    service = getattr(request.app.state, "graph_walk_service", None)
+    if service is None:
+        raise RuntimeError("Graph walk service is not configured")
+    return cast(GraphWalkService, service)
+
+
+def get_anchor_service(request: Request) -> EntityAnchorService:
+    service = getattr(request.app.state, "anchor_service", None)
+    if service is None:
+        raise RuntimeError("Entity anchor service is not configured")
+    return cast(EntityAnchorService, service)
+
+
+def get_related_papers_service(request: Request) -> RelatedPapersService:
+    service = getattr(request.app.state, "related_papers_service", None)
+    if service is None:
+        raise RuntimeError("Related papers service is not configured")
+    return cast(RelatedPapersService, service)
 
 
 def get_job_service(request: Request) -> JobService:

@@ -130,7 +130,15 @@ def test_committed_corpus_and_queries_validate_and_cover_required_ground() -> No
         "figure_caption",
         "figure_visual",
         "filter",
+        "multi_hop",
+        "relational",
     }
+    multi_hop_queries = [query for query in queries if query.category == "multi_hop"]
+    relational_queries = [query for query in queries if query.category == "relational"]
+    assert len(multi_hop_queries) >= 3
+    assert len(relational_queries) >= 2
+    assert all(query.expected for query in multi_hop_queries + relational_queries)
+    assert any(len(query.expected) >= 2 for query in relational_queries)
     figure_queries = [query for query in queries if query.result_type == "figure"]
     assert any(query.requires_visual for query in figure_queries)
     assert any(not query.requires_visual for query in figure_queries)
@@ -203,6 +211,16 @@ def test_resolve_queries_maps_stable_keys_to_graph_ids_and_search_filters() -> N
     section_query = by_id["filter-section-results"]
     assert section_query.filters.section_kind == "results"
     assert section_query.targets[0].identity.section_id == "section-bert-pretraining-results"
+
+    relational = by_id["relational-transformers-papers"]
+    assert relational.spec.category == "relational"
+    assert {target.identity.id for target in relational.targets} == {
+        "paper-attention-is-all-you-need",
+        "paper-bert-pretraining",
+    }
+    multi_hop = by_id["multi-hop-dpr-inbatch-claim"]
+    assert multi_hop.spec.category == "multi_hop"
+    assert multi_hop.targets[0].identity.id == "note-note-dpr-inbatch-negatives"
 
 
 def test_load_corpus_rejects_missing_figure_file_and_invalid_references(tmp_path: Path) -> None:

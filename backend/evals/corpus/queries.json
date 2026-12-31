@@ -430,6 +430,103 @@
           "relevance": 1
         }
       ]
+    },
+    {
+      "id": "multi-hop-attention-scaling-note",
+      "query": "researcher claim that scaling dot products by the square root of the key dimension prevents softmax saturation",
+      "result_type": "note",
+      "category": "multi_hop",
+      "expected": [
+        {
+          "note": "note-attention-scaling",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "multi-hop-dpr-inbatch-claim",
+      "query": "claim that in-batch negatives reuse positive passages from other questions for dense retrieval training",
+      "result_type": "note",
+      "category": "multi_hop",
+      "expected": [
+        {
+          "note": "note-dpr-inbatch-negatives",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "multi-hop-colbert-late-interaction",
+      "query": "claim that late interaction allows documents to be encoded offline once and reranked cheaply",
+      "result_type": "note",
+      "category": "multi_hop",
+      "expected": [
+        {
+          "note": "note-colbert-late-interaction",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "multi-hop-bert-pretraining-evidence",
+      "query": "bidirectional masked language modeling evidence in the BERT pre-training paper",
+      "result_type": "paper",
+      "category": "multi_hop",
+      "expected": [
+        {
+          "paper": "bert-pretraining",
+          "section": "pre-training-bert",
+          "relevance": 1
+        }
+      ]
+    },
+    {
+      "id": "relational-transformers-papers",
+      "query": "papers sharing the Transformers category that propose attention or bidirectional transformer pretraining",
+      "result_type": "paper",
+      "category": "relational",
+      "expected": [
+        {
+          "paper": "attention-is-all-you-need",
+          "relevance": 2
+        },
+        {
+          "paper": "bert-pretraining",
+          "relevance": 2
+        }
+      ]
+    },
+    {
+      "id": "relational-retrieval-papers",
+      "query": "papers sharing the Information Retrieval category about dense passage retrieval and late interaction",
+      "result_type": "paper",
+      "category": "relational",
+      "expected": [
+        {
+          "paper": "dense-passage-retrieval",
+          "relevance": 2
+        },
+        {
+          "paper": "colbert",
+          "relevance": 2
+        }
+      ]
+    },
+    {
+      "id": "relational-retrieval-notes",
+      "query": "researcher notes on dense question passage vectors and late interaction in the Information Retrieval category",
+      "result_type": "note",
+      "category": "relational",
+      "expected": [
+        {
+          "note": "note-dpr-dual-encoder",
+          "relevance": 2
+        },
+        {
+          "note": "note-colbert-late-interaction",
+          "relevance": 2
+        }
+      ]
     }
   ]
 }

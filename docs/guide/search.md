@@ -44,6 +44,43 @@ The `/` page of the SPA offers the query input, mode, type and filter controls, 
 
 Figures are indexed twice: caption plus OCR text in the text space, and the figure crop in the multimodal image space. A text query runs against both and the lists are fused, so a figure is found through its wording as well as its visual content. If no image-capable space (or adapter) is configured, figures are still searchable through caption and OCR text — adding the image space later needs no schema or API change; register the space and run the backfill. Embedding spaces, provider configuration and the `embedding_meta` model marker are described in [Configuration](../operations/configuration.md#embedding-spaces).
 
+## Related papers
+
+`GET /api/v1/papers/{id}/related` returns papers related to one paper through the curated graph, with
+explainable reasons: citations forward/backward, co-citation, bibliographic coupling, shared authors or
+categories, typed note and claim links, note citations, rating signal and vector similarity. Derived
+relations are computed on read and the endpoint writes nothing to the graph. Results are deterministic
+and paginated with the standard list envelope:
+
+```json
+{
+    "items": [
+        {
+            "id": "…",
+            "title": "…",
+            "year": 2020,
+            "venue": "ACL",
+            "score": 0.245,
+            "reasons": [
+                {
+                    "type": "shared_category",
+                    "description": "Shares a category with the seed paper: Retrieval",
+                    "detail": "Retrieval"
+                }
+            ]
+        }
+    ],
+    "limit": 10,
+    "offset": 0,
+    "total": 1
+}
+```
+
+Query parameters are `limit` (1–100, default 10) and `offset` (default 0). A missing paper returns the
+standard `404` error envelope; invalid parameters return `422`. Walk weights, decay, hop and node
+budgets are configured with `EULE_GRAPH_WALK_*` settings (see
+[Configuration](../operations/configuration.md#reference)). `GET /api/v1/search` ranking is unchanged.
+
 ## Retrieval quality
 
 Retrieval quality is evaluated with a seed corpus and query set in `backend/evals/` (expected papers, sections, notes and figures; optional filters and graded relevance). The opt-in runner seeds the corpus and computes recall@k, MRR and nDCG@10 per mode and result type. Any change to chunking, indexes, fusion or embedding models is measured against it. Details are in [ADR 0009](../adr/0009-embedding-spaces-and-hybrid-retrieval.md), [ADR 0010](../adr/0010-multimodal-figure-retrieval.md) and [Retrieval evaluation](../development/retrieval-evaluation.md).
