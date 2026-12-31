@@ -1,6 +1,6 @@
 """FastAPI application entry point."""
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from app.api.errors import register_error_handlers
 from app.api.health import router as health_router
 from app.core.config import Settings, get_settings
-from app.graph.driver import Neo4jClient
+from app.graph.driver import GraphClient, Neo4jClient
 from app.graph.schema import apply_schema
 
 API_V1_PREFIX = "/api/v1"
@@ -30,11 +30,11 @@ def _schema_error_message(uri: str | None, exc: Exception) -> str:
 
 def create_app(
     settings: Settings | None = None,
-    neo4j_client: Neo4jClient | None = None,
-    schema_bootstrap: Callable[[Neo4jClient], None] = apply_schema,
+    neo4j_client: GraphClient | None = None,
+    schema_bootstrap: Callable[[GraphClient], None] = apply_schema,
 ) -> FastAPI:
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         resolved_settings = settings
         if neo4j_client is not None:
             client = neo4j_client

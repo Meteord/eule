@@ -26,7 +26,7 @@ UI changes: add screenshots or a recording.
 ## Checklist
 
 - [ ] Tests added or updated where it makes sense (or N/A)
-- [ ] Backend: `ruff check` and `ruff format --check` are clean (or N/A)
+- [ ] Backend: `ruff check`, `ruff format --check` and `ty check` are clean (or N/A)
 - [ ] Frontend: `pnpm lint`, type check and tests are clean (or N/A)
 - [ ] `docs/architecture.md` updated and ADR added/indexed if the design changed
 - [ ] Retrieval-affecting changes include recorded evaluation numbers (or N/A)

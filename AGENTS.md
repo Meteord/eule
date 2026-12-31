@@ -29,7 +29,7 @@ infra/compose.yaml       Podman compose stack: neo4j + grobid
 .env.example             documented environment variables (copy to .env)
 .github/                 issue/PR templates, CI, Trivy and Docs workflows
 .coderabbit.yaml         CodeRabbit pull request review configuration
-.pre-commit-config.yaml  git hooks: secret scan, hygiene, YAML, ruff
+.pre-commit-config.yaml  git hooks: secret scan, hygiene, YAML, ruff, ty
 .secrets.baseline        detect-secrets baseline
 .yamllint.yml            yamllint configuration
 renovate.json            dependency updates (Renovate)
@@ -76,7 +76,7 @@ uv add --dev <package>
 uv run fastapi dev app/main.py   # API on :8000
 uv run huey_consumer app.workers.huey -w 2   # worker (module path per scaffolding)
 uv run pytest
-uv run ruff check . && uv run ruff format --check .
+uv run ruff check . && uv run ruff format --check . && uv run ty check
 ```
 
 Graph integration tests start a disposable Neo4j container with Podman and skip when Podman or the image is unavailable; pull `docker.io/library/neo4j:5-community` before running them. The API applies the Neo4j schema and seeds the local user at startup.
@@ -107,7 +107,7 @@ Local ports: SPA 5173, docs 5174, API 8000, Neo4j 7687 bolt / 7474 browser, GROB
 
 ## Conventions
 
-- **Python / uv:** Python 3.12+, FastAPI, pydantic v2, ruff, pytest. `uv` is the only Python package manager; no pip, poetry, requirements.txt.
+- **Python / uv:** Python 3.12+, FastAPI, pydantic v2, ruff, ty, pytest. `uv` is the only Python package manager; no pip, poetry, requirements.txt.
 - **Configuration:** environment variables prefixed `EULE_`, loaded in `backend/app/core/config.py` via pydantic-settings. Add new variables to `.env.example` and `docs/operations/configuration.md` (the canonical reference). Never commit `.env` or API keys.
 - **Cypher:** all Cypher lives in `backend/app/graph/` or `backend/app/search/`. Always parameterized (`$param`), never string-formatted with user input. Space names in `emb_<space>` / `vec_<label>_<space>` must be validated identifier fragments.
 - **Derived vs. user data:** re-ingest may replace sections, chunks, figures, authors and parsed citation edges. It must never delete notes, categories, ratings, manual citations or manual metadata fixes (ADR 0004). Cover this in tests when touching ingestion.
@@ -137,7 +137,7 @@ Local ports: SPA 5173, docs 5174, API 8000, Neo4j 7687 bolt / 7474 browser, GROB
 ## Definition of done
 
 - `pre-commit run --all-files` is clean, and CI is green.
-- Affected tests pass; `ruff check`/`ruff format` (backend) and `pnpm lint`/type check (frontend) are clean.
+- Affected tests pass; `ruff check`/`ruff format`/`ty check` (backend) and `pnpm lint`/type check (frontend) are clean.
 - Docs changes: `pnpm build` and `pnpm check:links` pass in `docs/` (CI also checks Prettier formatting via `pnpm lint`) and new pages are in a sidebar.
 - Behavior, setup or configuration changes are reflected in the docs pages under `docs/`.
 - Retrieval-affecting changes: evaluation run recorded (recall@k, MRR, nDCG@10) per ADR 0009.
