@@ -155,6 +155,10 @@ class NoteRecord:
     links: tuple[NoteLink, ...] = ()
     created_at: str = ""
     updated_at: str = ""
+    detached_from_type: str | None = None
+    detached_from_id: str | None = None
+    detached_from_label: str | None = None
+    detached_from_snapshot: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,6 +370,10 @@ def _record_from_row(row: Mapping[str, Any]) -> NoteRecord:
         links=links,
         created_at=_optional_text(node.get("created_at")) or "",
         updated_at=_optional_text(node.get("updated_at")) or "",
+        detached_from_type=_optional_text(node.get("detached_from_type")),
+        detached_from_id=_optional_text(node.get("detached_from_id")),
+        detached_from_label=_optional_text(node.get("detached_from_label")),
+        detached_from_snapshot=_optional_text(node.get("detached_from_snapshot")),
     )
 
 
@@ -637,6 +645,14 @@ class NotesRepository:
                     f"MATCH (n:Note {{id: $id}}), (p:{label} {{id: $parent_id}}) "
                     "CREATE (n)-[:PART_OF]->(p)",
                     {"id": note_id, "parent_id": normalized.parent.id},
+                )
+                # Explicit reparenting confirms or replaces a previous detach:
+                # clear the informational snapshot attached by re-ingest (ADR 0016).
+                tx.run(
+                    "MATCH (n:Note {id: $id}) "
+                    "REMOVE n.detached_from_type, n.detached_from_id, "
+                    "n.detached_from_label, n.detached_from_snapshot",
+                    {"id": note_id},
                 )
             if normalized.citations is not None:
                 tx.run(

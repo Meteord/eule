@@ -536,6 +536,35 @@ def test_note_domain_errors_map_to_error_envelopes() -> None:
     assert has_children.json()["error"]["code"] == "note_has_children"
 
 
+def test_fake_patch_clears_detached_fields_only_on_explicit_reparent() -> None:
+    repository = FakeNotesRepository(
+        [
+            make_note_record(
+                note_id=NOTE_ID,
+                detached_from_type="section",
+                detached_from_id=SECTION_ID,
+                detached_from_label="Old section",
+                detached_from_snapshot="methods: Old section",
+            )
+        ]
+    )
+
+    title_only = repository.update(NOTE_ID, NoteUpdateInput(title="Updated"))
+    assert title_only is not None
+    assert title_only.detached_from_type == "section"
+    assert title_only.detached_from_id == SECTION_ID
+
+    reparented = repository.update(
+        NOTE_ID,
+        NoteUpdateInput(parent=NoteParent(type="paper", id=PAPER_ID)),
+    )
+    assert reparented is not None
+    assert reparented.detached_from_type is None
+    assert reparented.detached_from_id is None
+    assert reparented.detached_from_label is None
+    assert reparented.detached_from_snapshot is None
+
+
 def test_openapi_documents_note_routes_and_parent_query_shape() -> None:
     with _client(FakeNotesRepository()) as client:
         schema = client.get("/openapi.json").json()
