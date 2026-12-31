@@ -7,6 +7,11 @@ from app.ingest.structure.chunking import (
     normalize_section_text,
     reconstruct_section_text,
 )
+from app.ingest.structure.citations import (
+    ReferenceCitationResolver,
+    build_reference_stub,
+    extract_reference_identifiers,
+)
 from app.ingest.structure.mapping import (
     CitationResolver,
     PaperStructureWriter,
@@ -21,9 +26,12 @@ __all__ = [
     "ChunkingConfig",
     "CitationResolver",
     "PaperStructureWriter",
+    "ReferenceCitationResolver",
     "build_paper_structure",
     "chunk_section_text",
+    "build_reference_stub",
     "chunking_config_from_settings",
+    "extract_reference_identifiers",
     "map_parsed_document",
     "normalize_section_text",
     "reconstruct_section_text",
