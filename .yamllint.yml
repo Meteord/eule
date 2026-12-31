@@ -1,0 +1,9 @@
+extends: default
+
+# Project YAML is mostly workflow config and compose files: long lines are fine,
+# and GitHub's `on:` key must not be treated as a boolean.
+rules:
+  document-start: disable
+  line-length: disable
+  truthy:
+    check-keys: false
