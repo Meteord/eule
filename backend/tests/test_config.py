@@ -676,3 +676,114 @@ def test_chunk_overlap_must_be_less_than_target(
 
     with pytest.raises(ValidationError, match="chunk_overlap_tokens must be less"):
         Settings(_env_file=None)
+
+
+def test_llm_settings_defaults_and_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+
+    defaults = Settings(_env_file=None)
+    assert defaults.llm_base_url is None
+    assert defaults.llm_api_key is None
+    assert defaults.llm_model is None
+    assert defaults.llm_timeout_seconds == 60.0
+    assert defaults.llm_max_output_tokens == 1024
+    assert defaults.llm_max_retries == 2
+    assert defaults.llm_supports_tools is None
+    assert defaults.llm_supports_structured_output is None
+
+    monkeypatch.setenv("EULE_LLM_BASE_URL", " https://llm.example/v1/ ")
+    monkeypatch.setenv("EULE_LLM_API_KEY", " llm-key ")  # pragma: allowlist secret
+    monkeypatch.setenv("EULE_LLM_MODEL", " test-model ")
+    monkeypatch.setenv("EULE_LLM_TIMEOUT_SECONDS", "12.5")
+    monkeypatch.setenv("EULE_LLM_MAX_OUTPUT_TOKENS", "512")
+    monkeypatch.setenv("EULE_LLM_MAX_RETRIES", "4")
+    monkeypatch.setenv("EULE_LLM_SUPPORTS_TOOLS", "false")
+    monkeypatch.setenv("EULE_LLM_SUPPORTS_STRUCTURED_OUTPUT", "true")
+    configured = Settings(_env_file=None)
+
+    assert configured.llm_base_url == "https://llm.example/v1"
+    assert configured.llm_api_key is not None
+    assert configured.llm_api_key.get_secret_value() == " llm-key "
+    assert configured.llm_model == "test-model"
+    assert configured.llm_timeout_seconds == 12.5
+    assert configured.llm_max_output_tokens == 512
+    assert configured.llm_max_retries == 4
+    assert configured.llm_supports_tools is False
+    assert configured.llm_supports_structured_output is True
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_blank_llm_credentials_are_unset(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_LLM_API_KEY", value)
+    monkeypatch.setenv("EULE_LLM_MODEL", value)
+    monkeypatch.setenv("EULE_LLM_BASE_URL", value)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.llm_api_key is None
+    assert settings.llm_model is None
+    assert settings.llm_base_url is None
+
+
+def test_llm_api_key_is_not_in_settings_repr(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_LLM_API_KEY", "super-llm-value")  # pragma: allowlist secret
+
+    settings = Settings(_env_file=None)
+
+    assert "super-llm-value" not in repr(settings)
+    assert "super-llm-value" not in str(settings)
+
+
+def test_blank_llm_capability_overrides_are_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_LLM_SUPPORTS_TOOLS", "")
+    monkeypatch.setenv("EULE_LLM_SUPPORTS_STRUCTURED_OUTPUT", "   ")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.llm_supports_tools is None
+    assert settings.llm_supports_structured_output is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "localhost:8000",
+        "ftp://llm.example",
+        "https://user:pass@llm.example",  # pragma: allowlist secret
+        "https://llm.example?x=1",
+        "https://llm.example#fragment",
+        "https://llm.example/has space",
+        "https://llm.example:notaport",
+    ],
+)
+def test_invalid_llm_base_url_is_rejected(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv("EULE_LLM_BASE_URL", url)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EULE_LLM_TIMEOUT_SECONDS", "0"),
+        ("EULE_LLM_TIMEOUT_SECONDS", "-1"),
+        ("EULE_LLM_MAX_OUTPUT_TOKENS", "0"),
+        ("EULE_LLM_MAX_RETRIES", "-1"),
+        ("EULE_LLM_MAX_RETRIES", "11"),
+        ("EULE_LLM_SUPPORTS_TOOLS", "not-a-bool"),
+        ("EULE_LLM_SUPPORTS_STRUCTURED_OUTPUT", "not-a-bool"),
+    ],
+)
+def test_invalid_llm_settings_are_rejected(
+    name: str, value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EULE_NEO4J_PASSWORD", "secret")
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)

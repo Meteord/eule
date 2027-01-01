@@ -42,6 +42,9 @@ cp .env.example .env
 | `EULE_EMBEDDING_TIMEOUT_SECONDS`, `EULE_EMBEDDING_MAX_RESPONSE_BYTES`                                                   | Per-request HTTP embedding timeout (default 60 seconds) and maximum accepted response size (default 20 MiB)                                                                                                                  |
 | `EULE_EMBEDDING_MAX_RETRIES`, `EULE_EMBEDDING_RETRY_BASE_DELAY_SECONDS`, `EULE_EMBEDDING_MAX_RETRY_DELAY_SECONDS`       | Bounded retries for embedding timeouts, transport errors, 429 rate limits and 5xx responses (default 3 retries, 1s base exponential backoff capped at 30s); `Retry-After` is honored up to the cap                           |
 | `EULE_EMBEDDING_BATCH_SIZE`                                                                                             | Maximum texts sent per provider embedding request (default 64)                                                                                                                                                               |
+| `EULE_LLM_BASE_URL`, `EULE_LLM_API_KEY`, `EULE_LLM_MODEL`                                                               | OpenAI-compatible chat-completions endpoint, key and model ([ADR 0021](../adr/0021-llm-provider-boundary.md), [ADR 0023](../adr/0023-pydantic-ai-llm-layer.md)); optional until an LLM feature is used; secrets never logged |
+| `EULE_LLM_TIMEOUT_SECONDS`, `EULE_LLM_MAX_RETRIES`, `EULE_LLM_MAX_OUTPUT_TOKENS`                                        | LLM SDK request timeout (default 60 seconds), bounded retry count for transient failures (default 2) and default output-token limit (default 1024)                                                                           |
+| `EULE_LLM_SUPPORTS_TOOLS`, `EULE_LLM_SUPPORTS_STRUCTURED_OUTPUT`                                                        | Optional capability-profile overrides for tool calling and structured output; unset derives capabilities from PydanticAI's model profile, and unsupported requests fail clearly                                              |
 | `EULE_RETRIEVAL_*`                                                                                                      | `top_k`, RRF `k` (default 60), per-source limits                                                                                                                                                                             |
 
 ## Embedding spaces
@@ -79,6 +82,10 @@ uv run python -m app.search.backfill
 ```
 
 This enqueues the backfill job on the shared SQLite/Huey queue (at most one active backfill job at a time); run the worker to process it. Notes are also embedded best-effort after successful note writes, so a provider failure never rejects or rolls back the note and the backfill repairs the missing vector. Embedding calls are batched by the provider batch size and retried with bounded exponential backoff.
+
+## LLM provider
+
+`backend/app/llm/` is the thin PydanticAI wrapper for API-based chat models ([ADR 0021](../adr/0021-llm-provider-boundary.md), [ADR 0023](../adr/0023-pydantic-ai-llm-layer.md)). It constructs an `OpenAIChatModel` with an `OpenAICompatibleProvider` over the chat-completions interface from `EULE_LLM_BASE_URL`, `EULE_LLM_API_KEY` and `EULE_LLM_MODEL`; the key is a `SecretStr` and prompts and keys are never logged. Configuration is optional: invalid values fail startup validation, complete configuration constructs the model at startup, and missing or partial configuration fails on the first LLM-backed request with a `503 llm_not_configured` error envelope naming the missing variables. Provider failures, malformed responses and timeouts map to the `502 upstream_error` envelope, usage/quota exhaustion maps to `502 upstream_error`, and unsupported tool-calling or structured-output capabilities fail clearly with `503 llm_capability_unsupported`. There is no fallback to a fabricated answer. Tests use PydanticAI `FunctionModel`/`TestModel`, `Agent.override` and `ALLOW_MODEL_REQUESTS = False`; no network calls are made.
 
 ## Queue database and job runtime
 
