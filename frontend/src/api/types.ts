@@ -71,6 +71,57 @@ export type PapersParams = {
     category?: string;
 };
 
+export type PaperListParams = {
+    limit?: number;
+    offset?: number;
+    status?: PaperStatus | null;
+    year?: number | null;
+    category?: string | null;
+};
+
+// --- Ingestion and jobs ---
+
+export type JobStage = "resolve" | "fetch" | "parse" | "structure" | "embed" | "finalize";
+export type JobState = "queued" | "running" | "retrying" | "succeeded" | "failed";
+
+export interface PaperIngestResponse {
+    paper_id: string;
+    job_id: string;
+    status: PaperStatus;
+}
+
+export interface JobResponse {
+    id: string;
+    paper_id: string;
+    stage: JobStage;
+    state: JobState;
+    attempt_count: number;
+    max_attempts: number;
+    last_error: string | null;
+    created_at: string;
+    updated_at: string;
+    started_at: string | null;
+    finished_at: string | null;
+    next_attempt_at: string | null;
+}
+
+export interface IngestJsonRequest {
+    source: "url" | "identifier";
+    value: string;
+}
+
+export interface UploadMetadata {
+    title?: string;
+    venue?: string;
+    year?: number;
+    abstract?: string;
+    doi?: string;
+    arxiv_id?: string;
+    openalex_id?: string;
+}
+
+export type IngestInput = { mode: "upload"; file: File; metadata?: UploadMetadata } | { mode: "url"; value: string } | { mode: "identifier"; value: string };
+
 // --- Search ---
 
 export type SearchMode = "hybrid" | "keyword" | "semantic";

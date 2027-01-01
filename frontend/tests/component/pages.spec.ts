@@ -132,10 +132,13 @@ describe("placeholder pages", () => {
         expect(wrapper.text()).toContain("abc-123");
     });
 
-    it("renders the ingest placeholder", async () => {
+    it("renders the ingest page", async () => {
+        stubFetch(() => mockResponse(emptyPaperList()));
         const wrapper = await mountWithPlugins(IngestPage);
-        expect(wrapper.text()).toContain("Ingest");
-        expect(wrapper.text()).toContain("#72");
+        await flushPromises();
+        expect(wrapper.text()).toContain("Add papers");
+        expect(wrapper.text()).toContain("PDF upload");
+        expect(wrapper.text()).toContain("Your library");
     });
 
     it("renders the not-found page", async () => {
