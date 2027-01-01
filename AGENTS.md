@@ -37,6 +37,7 @@ docs/                    VitePress documentation site (pnpm project, English onl
 infra/compose.yaml       Podman compose stack: neo4j + rustfs + grobid + api + worker + frontend (Containerfiles)
 .env.example             documented environment variables (copy to .env)
 .github/                 issue/PR templates, CI, Trivy and Docs workflows
+.opencode/agents/        project-local OpenCode issue workflow subagents (planner, implementer, reviewer, fixer)
 .coderabbit.yaml         CodeRabbit pull request review configuration
 .pre-commit-config.yaml  git hooks: secret scan, hygiene, YAML, ruff, ty
 .secrets.baseline        detect-secrets baseline
@@ -56,6 +57,15 @@ pre-commit run --all-files
 ```
 
 Hooks run on `git commit`. `no-commit-to-branch` blocks direct commits to `main`; work on a branch. CI repeats the hooks and runs a gitleaks secret scan.
+
+**OpenCode issue workflow subagents:** project-local subagents live in `.opencode/agents/` using OpenCode V2 agent frontmatter (`mode: subagent`, `permissions` rules, prompt in the Markdown body):
+
+- `issue-planner` — reads an issue, dependencies and the codebase and posts/updates a detailed `## Implementation plan` comment on the issue without editing files.
+- `issue-implementer` — implements the issue on its own branch in an isolated worktree, runs checks and opens (or updates) a PR with `Closes #<issue>` without merging.
+- `pr-reviewer` — reviews a PR and its linked issue/plan, runs tests, and posts a `## Review` verdict and findings without editing files, committing or merging.
+- `review-fixer` — fixes review findings and failing checks on the existing PR branch, pushes commits and posts `## Review fixes` without merging.
+
+Work through dependent issues sequentially and merge with a merge commit only after required CI checks pass and review findings are resolved. Keep orchestration outside the subagents: spawn them with the subagent tool by name, passing the issue or PR number and, when applicable, the dedicated worktree path.
 
 **Containers — Podman only.** Never use `docker` / `docker compose` in commands, scripts or docs. Run from the repository root:
 
