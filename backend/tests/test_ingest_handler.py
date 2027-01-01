@@ -368,7 +368,7 @@ def test_worker_runs_full_pipeline_for_url_pdf_and_embeds_all_targets(tmp_path: 
     assert blob_store.exists(structure.figures[0].image_blob)
     citations = {citation.paper_id: citation for citation in structure.citations}
     assert "existing-ref" in citations
-    assert any(citation.stub is not None for citation in structure.citations)
+    assert any(citation.stub is not None for citation in structure.web_citations)
     assert citations["existing-ref"].stub is None
 
     assert provider.calls

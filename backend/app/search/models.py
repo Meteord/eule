@@ -12,11 +12,11 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 SearchMode = Literal["hybrid", "keyword", "semantic"]
-SearchType = Literal["paper", "note", "figure"]
-SearchCandidateKind = Literal["paper", "chunk", "note", "figure"]
+SearchType = Literal["paper", "web_page", "note", "figure"]
+SearchCandidateKind = Literal["paper", "chunk", "web_chunk", "note", "figure"]
 
 SEARCH_MODES: tuple[SearchMode, ...] = ("hybrid", "keyword", "semantic")
-SEARCH_TYPES: tuple[SearchType, ...] = ("paper", "note", "figure")
+SEARCH_TYPES: tuple[SearchType, ...] = ("paper", "web_page", "note", "figure")
 
 DEFAULT_SEARCH_TOP_K = 10
 MAX_SEARCH_TOP_K = 100
@@ -36,6 +36,7 @@ class SearchFilters:
     year_to: int | None = None
     author: str | None = None
     paper_id: str | None = None
+    web_page_id: str | None = None
     section_kind: str | None = None
 
     @property
@@ -48,6 +49,7 @@ class SearchFilters:
                 self.year_to,
                 self.author,
                 self.paper_id,
+                self.web_page_id,
                 self.section_kind,
             )
         )
@@ -77,6 +79,9 @@ class SearchCandidate:
     section_id: str | None = None
     section_title: str | None = None
     section_kind: str | None = None
+    web_page_id: str | None = None
+    web_page_title: str | None = None
+    web_page_url: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +112,13 @@ class PaperContext:
 
 
 @dataclass(frozen=True, slots=True)
+class WebPageContext:
+    id: str
+    title: str | None = None
+    url: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class SectionContext:
     id: str | None = None
     title: str | None = None
@@ -130,6 +142,7 @@ class SearchHit:
     score: float
     snippet: str | None
     paper: PaperContext | None = None
+    web_page: WebPageContext | None = None
     section: SectionContext | None = None
     chunk_id: str | None = None
     title: str | None = None

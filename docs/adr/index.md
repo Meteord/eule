@@ -29,6 +29,7 @@ Decisions are recorded following [ADR 0001](0001-record-architecture-decisions.m
 | [0023](0023-pydantic-ai-llm-layer.md)                 | Use PydanticAI for the LLM layer and agent runtime                       | Accepted                                                 |
 | [0024](0024-figure-section-association.md)            | Figure-to-section association for inline placement                       | Accepted                                                 |
 | [0025](0025-containerized-local-stack.md)             | Containerize the full local stack                                        | Accepted                                                 |
+| [0026](0026-web-page-sources-and-citations.md)        | Web page sources and citations                                           | Accepted                                                 |
 
 ## Adding a decision
 

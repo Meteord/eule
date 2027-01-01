@@ -4,6 +4,7 @@ import IngestPage from "@/pages/IngestPage.vue";
 import NotFoundPage from "@/pages/NotFoundPage.vue";
 import PaperDetailPage from "@/pages/PaperDetailPage.vue";
 import SearchPage from "@/pages/SearchPage.vue";
+import WebPageDetailPage from "@/pages/WebPageDetailPage.vue";
 
 export const routes: RouteRecordRaw[] = [
     {
@@ -18,6 +19,13 @@ export const routes: RouteRecordRaw[] = [
         component: PaperDetailPage,
         props: true,
         meta: { title: "Paper" }
+    },
+    {
+        path: "/web-pages/:id",
+        name: "web-page-detail",
+        component: WebPageDetailPage,
+        props: true,
+        meta: { title: "Web page" }
     },
     {
         path: "/ingest",

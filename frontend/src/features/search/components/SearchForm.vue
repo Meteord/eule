@@ -115,7 +115,7 @@ function clearFilters() {
                     <v-text-field
                         :model-value="draft.q"
                         data-testid="search-query"
-                        label="Search papers, notes and figures"
+                        label="Search papers, web pages, notes and figures"
                         maxlength="1000"
                         :error-messages="errors.q"
                         autocomplete="off"
@@ -141,7 +141,7 @@ function clearFilters() {
                         <div class="text-caption text-medium-emphasis mb-1">Types</div>
                         <div class="d-flex flex-wrap ga-2 align-center">
                             <v-checkbox
-                                v-for="typeOption in ['paper', 'note', 'figure']"
+                                v-for="typeOption in ['paper', 'web_page', 'note', 'figure']"
                                 :key="typeOption"
                                 :data-testid="`type-${typeOption}`"
                                 :model-value="draft.types.includes(typeOption as SearchDraft['types'][number])"

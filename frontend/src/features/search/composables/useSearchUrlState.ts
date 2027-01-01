@@ -3,7 +3,7 @@ import { useRoute, useRouter } from "vue-router";
 import type { SearchMode, SearchParams, SearchType, SectionKind } from "@/api/types";
 
 export const SEARCH_MODES: SearchMode[] = ["hybrid", "keyword", "semantic"];
-export const SEARCH_TYPES_ORDER: SearchType[] = ["paper", "note", "figure"];
+export const SEARCH_TYPES_ORDER: SearchType[] = ["paper", "web_page", "note", "figure"];
 export const SECTION_KINDS: SectionKind[] = ["abstract", "introduction", "methods", "results", "discussion", "references", "other"];
 
 export interface SearchState {

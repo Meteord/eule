@@ -83,7 +83,7 @@ export type PaperListParams = {
 
 // --- Ingestion and jobs ---
 
-export type JobStage = "resolve" | "fetch" | "parse" | "structure" | "embed" | "finalize";
+export type JobStage = "resolve" | "fetch" | "extract" | "parse" | "structure" | "embed" | "finalize";
 export type JobState = "queued" | "running" | "retrying" | "succeeded" | "failed";
 
 export interface PaperIngestResponse {
@@ -315,7 +315,7 @@ export interface NoteUpdateRequest {
 // --- Search ---
 
 export type SearchMode = "hybrid" | "keyword" | "semantic";
-export type SearchType = "paper" | "note" | "figure";
+export type SearchType = "paper" | "web_page" | "note" | "figure";
 export type SectionKind = "abstract" | "introduction" | "methods" | "results" | "discussion" | "references" | "other";
 
 export interface SearchPaperContext {
@@ -323,6 +323,12 @@ export interface SearchPaperContext {
     title: string | null;
     year: number | null;
     venue: string | null;
+}
+
+export interface SearchWebPageContext {
+    id: string;
+    title: string | null;
+    url: string | null;
 }
 
 export interface SearchSectionContext {
@@ -344,6 +350,12 @@ export interface SearchDebug {
 
 export interface SearchPaperPayload {
     paper: SearchPaperContext;
+    section: SearchSectionContext | null;
+    chunk_id: string | null;
+}
+
+export interface SearchWebPagePayload {
+    web_page: SearchWebPageContext;
     section: SearchSectionContext | null;
     chunk_id: string | null;
 }
@@ -372,6 +384,15 @@ export interface SearchPaperHit {
     debug: SearchDebug | null;
 }
 
+export interface SearchWebPageHit {
+    type: "web_page";
+    id: string;
+    score: number;
+    snippet: string | null;
+    payload: SearchWebPagePayload;
+    debug: SearchDebug | null;
+}
+
 export interface SearchNoteHit {
     type: "note";
     id: string;
@@ -390,7 +411,7 @@ export interface SearchFigureHit {
     debug: SearchDebug | null;
 }
 
-export type SearchHit = SearchPaperHit | SearchNoteHit | SearchFigureHit;
+export type SearchHit = SearchPaperHit | SearchWebPageHit | SearchNoteHit | SearchFigureHit;
 
 export interface SearchResponse {
     query: string;

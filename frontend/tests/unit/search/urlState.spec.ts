@@ -76,13 +76,13 @@ describe("search URL state", () => {
 
     it("falls back to all types when no valid type remains", () => {
         const state = parseSearchQuery({ types: "bogus" });
-        expect(state.types).toEqual(["paper", "note", "figure"]);
+        expect(state.types).toEqual(["paper", "web_page", "note", "figure"]);
     });
 
     it("omits default mode, all types and false debug when serializing", () => {
         const state = createDefaultSearchState("eule");
         state.debug = false;
-        expect(serializeSearchState({ ...state, mode: "hybrid", types: ["paper", "note", "figure"] })).toEqual({ q: "eule" });
+        expect(serializeSearchState({ ...state, mode: "hybrid", types: ["paper", "web_page", "note", "figure"] })).toEqual({ q: "eule" });
         expect(serializeSearchState({ ...state, mode: "semantic" })).toEqual({ q: "eule", mode: "semantic" });
     });
 

@@ -23,6 +23,7 @@ from app.search.registry import (
 _FULLTEXT_INDEXES: dict[str, str] = {
     "Paper": "ft_paper",
     "Chunk": "ft_chunk",
+    "WebChunk": "ft_chunk",
     "Note": "ft_note",
     "Figure": "ft_figure",
 }
@@ -95,6 +96,9 @@ def _candidate_from_row(row: Mapping[str, Any]) -> SearchCandidate:
         section_id=_optional_text(row.get("section_id")),
         section_title=_optional_text(row.get("section_title")),
         section_kind=_optional_text(row.get("section_kind")),
+        web_page_id=_optional_text(row.get("web_page_id")),
+        web_page_title=_optional_text(row.get("web_page_title")),
+        web_page_url=_optional_text(row.get("web_page_url")),
     )
 
 
@@ -138,6 +142,34 @@ def _paper_filter_clauses(
     return clauses
 
 
+def _web_page_filter_clauses(
+    filters: SearchFilters, *, section_alias: str | None = None
+) -> list[str]:
+    clauses: list[str] = []
+    if (
+        filters.year_from is not None
+        or filters.year_to is not None
+        or filters.author is not None
+        or filters.paper_id is not None
+    ):
+        clauses.append("false")
+    if filters.web_page_id is not None:
+        clauses.append("w.id = $web_page_id")
+    if filters.category is not None:
+        clauses.append(
+            "EXISTS { MATCH (w)-[:IN_CATEGORY]->(c:Category)"
+            "-[:SUBCATEGORY_OF*0..]->(:Category {id: $category}) }"
+        )
+    if filters.section_kind is not None:
+        if section_alias is not None:
+            clauses.append(f"{section_alias}.kind = $section_kind")
+        else:
+            clauses.append(
+                "EXISTS { MATCH (w)-[:HAS_SECTION]->(s:Section) WHERE s.kind = $section_kind }"
+            )
+    return clauses
+
+
 def _note_filter_clauses(filters: SearchFilters) -> list[str]:
     clauses: list[str] = []
     if filters.year_from is not None:
@@ -175,6 +207,7 @@ def _query_parameters(
         "year_to": filters.year_to,
         "author": filters.author.lower() if filters.author is not None else None,
         "paper_id": filters.paper_id,
+        "web_page_id": filters.web_page_id,
         "category": filters.category,
         "section_kind": filters.section_kind,
     }
@@ -211,6 +244,21 @@ def _candidate_query(
                s.id AS section_id, s.title AS section_title, s.kind AS section_kind,
                p.id AS paper_id, p.title AS paper_title,
                p.year AS paper_year, p.venue AS paper_venue,
+               score
+        ORDER BY score DESC, c.id ASC
+        LIMIT $limit
+        """
+    if label == "WebChunk":
+        where = _where(_web_page_filter_clauses(filters, section_alias="s"))
+        return f"""
+        {source_clause}
+        YIELD node AS c, score
+        MATCH (w:WebPage)-[:HAS_SECTION]->(s:Section)-[:HAS_CHUNK]->(c)
+        {where}
+        RETURN 'web_chunk' AS kind, c.id AS node_id,
+               c.id AS chunk_id, c.text AS text,
+               s.id AS section_id, s.title AS section_title, s.kind AS section_kind,
+               w.id AS web_page_id, w.title AS web_page_title, w.url AS web_page_url,
                score
         ORDER BY score DESC, c.id ASC
         LIMIT $limit
@@ -309,9 +357,12 @@ class Neo4jSearchRepository:
         filters: SearchFilters,
     ) -> tuple[SearchCandidate, ...]:
         _validate_limits(limit, fetch_limit)
-        if label not in space.covered_labels:
-            raise EmbeddingRegistryError(f"Space {space.name!r} does not cover label {label!r}")
-        index_name = vector_index_name(label, space.name)
+        index_label = "Chunk" if label == "WebChunk" else label
+        if index_label not in space.covered_labels:
+            raise EmbeddingRegistryError(
+                f"Space {space.name!r} does not cover label {index_label!r}"
+            )
+        index_name = vector_index_name(index_label, space.name)
         clause = f"CALL db.index.vector.queryNodes('{index_name}', $fetch_k, $vector)"
         statement = _candidate_query(label, clause, filters)
         parameters = _query_parameters(limit=limit, fetch_limit=fetch_limit, filters=filters)

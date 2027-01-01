@@ -24,6 +24,7 @@ DEFAULT_JOB_ORPHAN_AGE_SECONDS = 300.0
 DEFAULT_INGEST_MAX_PDF_BYTES = 50 * 1024 * 1024
 DEFAULT_INGEST_DOWNLOAD_TIMEOUT_SECONDS = 30.0
 DEFAULT_INGEST_MAX_METADATA_BYTES = 5 * 1024 * 1024
+DEFAULT_WEB_PAGE_MAX_BYTES = 10 * 1024 * 1024
 DEFAULT_INGEST_MIN_TEXT_TOKENS = 500
 DEFAULT_INGEST_MIN_PDF_TEXT_TOKENS = 100
 DEFAULT_GROBID_URL = "http://localhost:8070"
@@ -182,6 +183,7 @@ class Settings(BaseSettings):
         default=DEFAULT_INGEST_DOWNLOAD_TIMEOUT_SECONDS, gt=0
     )
     ingest_max_metadata_bytes: int = Field(default=DEFAULT_INGEST_MAX_METADATA_BYTES, ge=1)
+    web_page_max_bytes: int = Field(default=DEFAULT_WEB_PAGE_MAX_BYTES, ge=1)
     ingest_min_text_tokens: int = Field(default=DEFAULT_INGEST_MIN_TEXT_TOKENS, ge=1)
     ingest_min_pdf_text_tokens: int = Field(default=DEFAULT_INGEST_MIN_PDF_TEXT_TOKENS, ge=1)
 

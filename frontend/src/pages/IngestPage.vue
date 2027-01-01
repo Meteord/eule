@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { useRouter } from "vue-router";
 import type { PaperIngestOutcomeResponse, PaperStatus } from "@/api/types";
 import IngestForm from "@/features/ingest/components/IngestForm.vue";
 import IngestJobMonitor from "@/features/ingest/components/IngestJobMonitor.vue";
 import IngestResultPanel from "@/features/ingest/components/IngestResultPanel.vue";
 import PaperStatusList from "@/features/ingest/components/PaperStatusList.vue";
 import UnresolvedStubSummary from "@/features/ingest/components/UnresolvedStubSummary.vue";
+import WebPageIngestForm from "@/features/ingest/components/WebPageIngestForm.vue";
 
 type PaperStatusListHandle = {
     applyStatusFilter: (status: PaperStatus | "all") => void;
@@ -14,6 +16,8 @@ type PaperStatusListHandle = {
 const latestResult = ref<PaperIngestOutcomeResponse | null>(null);
 const formRef = ref<InstanceType<typeof IngestForm> | null>(null);
 const listRef = ref<PaperStatusListHandle | null>(null);
+const router = useRouter();
+const webPageError = ref<string | null>(null);
 
 function onIngestSuccess(result: PaperIngestOutcomeResponse) {
     latestResult.value = result;
@@ -22,6 +26,11 @@ function onIngestSuccess(result: PaperIngestOutcomeResponse) {
 function addAnother() {
     latestResult.value = null;
     formRef.value?.reset();
+}
+
+function onWebPageAdded(pageId: string) {
+    webPageError.value = null;
+    void router.push({ name: "web-page-detail", params: { id: pageId } });
 }
 
 function showUnresolvedStubs() {
@@ -51,6 +60,10 @@ function showUnresolvedStubs() {
         <IngestResultPanel v-if="latestResult" :result="latestResult" @add-another="addAnother" />
 
         <IngestJobMonitor />
+
+        <h2 class="text-h6 mb-3">Web pages</h2>
+        <v-alert v-if="webPageError" type="error" variant="tonal" density="compact" class="mb-3">{{ webPageError }}</v-alert>
+        <WebPageIngestForm @success="onWebPageAdded" @error="webPageError = $event" />
 
         <UnresolvedStubSummary @show-stubs="showUnresolvedStubs" />
 

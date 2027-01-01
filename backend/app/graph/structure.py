@@ -18,6 +18,7 @@ import unicodedata
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, cast
 
 from app.graph.driver import GraphClient, GraphTransaction
@@ -170,6 +171,26 @@ class CitationInput:
 
 
 @dataclass(frozen=True, slots=True)
+class WebPageCitationStub:
+    """Metadata carried by a reference that cites an unfetched web page."""
+
+    url: str
+    title: str | None = None
+    site_name: str | None = None
+    author: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WebCitationInput:
+    """A parsed citation whose target is a web page, resolved by exact URL."""
+
+    page_id: str
+    url: str
+    context: str | None = None
+    stub: WebPageCitationStub | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class PaperStructure:
     """Typed, parser-agnostic derived structure for one paper."""
 
@@ -177,6 +198,7 @@ class PaperStructure:
     sections: tuple[SectionInput, ...] = ()
     figures: tuple[FigureInput, ...] = ()
     citations: tuple[CitationInput, ...] = ()
+    web_citations: tuple[WebCitationInput, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -516,12 +538,43 @@ def normalize_paper_structure(structure: PaperStructure) -> PaperStructure:
 
     raw_citations = _sequence_items(structure.citations, "citations", CitationInput)
     citations = _normalize_citations([cast(CitationInput, citation) for citation in raw_citations])
+    web_citations: list[WebCitationInput] = []
+    seen_web_urls: set[str] = set()
+    for index, raw in enumerate(structure.web_citations):
+        if not isinstance(raw, WebCitationInput):
+            raise StructureValidationError(
+                "web_citations entries must be WebCitationInput",
+                {"field": f"web_citations[{index}]"},
+            )
+        from app.web.urls import normalize_web_url
+
+        try:
+            url = normalize_web_url(raw.url)
+        except ValueError as exc:
+            raise StructureValidationError(
+                str(exc), {"field": f"web_citations[{index}].url"}
+            ) from exc
+        if url in seen_web_urls:
+            continue
+        seen_web_urls.add(url)
+        stub = raw.stub
+        if stub is not None and not isinstance(stub, WebPageCitationStub):
+            raise StructureValidationError("web citation stub is invalid")
+        web_citations.append(
+            WebCitationInput(
+                page_id=_require_text(raw.page_id, f"web_citations[{index}].page_id"),
+                url=url,
+                context=_clean_optional_text(raw.context, f"web_citations[{index}].context"),
+                stub=stub,
+            )
+        )
 
     return PaperStructure(
         authors=tuple(authors),
         sections=tuple(sections),
         figures=tuple(figures),
         citations=citations,
+        web_citations=tuple(web_citations),
     )
 
 
@@ -865,7 +918,7 @@ class PaperStructureRepository:
         for citation in missing_stubs:
             assert citation.stub is not None
             create_paper_stub(tx, citation.paper_id, citation.stub)
-        self._replace_citations(tx, paper_id, structure.citations)
+        self._replace_citations(tx, paper_id, structure.citations, structure.web_citations)
 
     @staticmethod
     def _require_cited_papers(
@@ -1130,7 +1183,10 @@ class PaperStructureRepository:
 
     @staticmethod
     def _replace_citations(
-        tx: GraphTransaction, paper_id: str, citations: Sequence[CitationInput]
+        tx: GraphTransaction,
+        paper_id: str,
+        citations: Sequence[CitationInput],
+        web_citations: Sequence[WebCitationInput] = (),
     ) -> None:
         target_ids = [citation.paper_id for citation in citations]
         if target_ids:
@@ -1146,8 +1202,44 @@ class PaperStructureRepository:
                 "WHERE r.source = 'parsed' DELETE r",
                 {"paper_id": paper_id},
             )
+        web_urls = [citation.url for citation in web_citations]
+        if web_urls:
+            tx.run(
+                "MATCH (p:Paper {id: $paper_id})-[r:CITES]->(w:WebPage) "
+                "WHERE r.source = 'parsed' AND NOT w.url IN $urls DELETE r",
+                {"paper_id": paper_id, "urls": web_urls},
+            )
+        else:
+            tx.run(
+                "MATCH (p:Paper {id: $paper_id})-[r:CITES]->(:WebPage) "
+                "WHERE r.source = 'parsed' DELETE r",
+                {"paper_id": paper_id},
+            )
         for citation in citations:
             _write_parsed_citation(tx, paper_id, citation)
+        for web_citation in web_citations:
+            tx.run(
+                """
+                MERGE (w:WebPage {url: $url})
+                ON CREATE SET w.id = $page_id, w.status = 'stub',
+                              w.title = $title, w.site_name = $site_name,
+                              w.author = $author, w.created_at = $now, w.updated_at = $now
+                WITH w
+                MATCH (p:Paper {id: $paper_id})
+                MERGE (p)-[r:CITES {source: 'parsed'}]->(w)
+                SET r.context = $context
+                """,
+                {
+                    "paper_id": paper_id,
+                    "url": web_citation.url,
+                    "page_id": web_citation.page_id,
+                    "title": web_citation.stub.title if web_citation.stub else None,
+                    "site_name": web_citation.stub.site_name if web_citation.stub else None,
+                    "author": web_citation.stub.author if web_citation.stub else None,
+                    "context": web_citation.context,
+                    "now": datetime.now(UTC).isoformat(),
+                },
+            )
 
 
 def _require_paper(tx: GraphTransaction, paper_id: str, target: str) -> None:

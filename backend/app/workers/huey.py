@@ -69,6 +69,7 @@ def _noop_ingest_handler(job: JobRecord) -> None:
 _handler_lock = threading.Lock()
 _ingest_handler: JobHandler | None = None
 _embedding_backfill_handler: JobHandler | None = None
+_web_page_handler: JobHandler | None = None
 
 
 def get_ingest_handler() -> JobHandler:
@@ -82,6 +83,19 @@ def set_ingest_handler(handler: JobHandler | None) -> None:
     global _ingest_handler
     with _handler_lock:
         _ingest_handler = handler
+
+
+def get_web_page_handler() -> JobHandler | None:
+    with _handler_lock:
+        return _web_page_handler
+
+
+def set_web_page_handler(handler: JobHandler | None) -> None:
+    """Set the handler used for web page fetch/extract jobs (tests and wiring)."""
+
+    global _web_page_handler
+    with _handler_lock:
+        _web_page_handler = handler
 
 
 def get_embedding_backfill_handler() -> JobHandler | None:
@@ -148,6 +162,28 @@ def _default_embedding_backfill_handler(_service: JobService) -> JobHandler:
     return EmbeddingBackfillJobHandler(embedding_service)
 
 
+def _default_web_page_handler_for(service: JobService) -> JobHandler:
+    from app.graph.web_pages import WebPagesRepository
+    from app.ingest.runtime import build_web_page_handler_runtime
+
+    settings, client, _papers, blob_store, _http = _default_ingest_runtime()
+    return build_web_page_handler_runtime(
+        settings=settings,
+        pages_repository=WebPagesRepository(client),
+        blob_store=blob_store,
+        job_service=service,
+        graph_client=client,
+    )
+
+
+def _resolve_web_page_handler(service: JobService) -> JobHandler:
+    with _handler_lock:
+        override = _web_page_handler
+    if override is not None:
+        return override
+    return _default_web_page_handler_for(service)
+
+
 def _resolve_handler(service: JobService) -> JobHandler:
     with _handler_lock:
         override = _ingest_handler
@@ -182,6 +218,8 @@ def register_tasks(
                 if backfill_handler_provider is not None
                 else _resolve_embedding_backfill_handler(service)
             )
+        elif record is not None and record.target_type == "web_page":
+            handler = _resolve_web_page_handler(service)
         else:
             handler = (
                 handler_provider() if handler_provider is not None else _resolve_handler(service)

@@ -394,6 +394,18 @@ class EmbeddingService:
             self._embed_paper_targets(space, targets, builder)
         return builder.build()
 
+    def embed_web_page_chunks(self, page_id: str) -> EmbeddingSummary:
+        """Embed one web page's chunks using its title as owner context."""
+
+        builder = _SummaryBuilder()
+        targets_method = getattr(self._store, "web_page_chunk_targets", None)
+        if targets_method is None:
+            return builder.build()
+        for space in self._registry.text_spaces():
+            targets = targets_method(space, page_id=page_id)
+            self._embed_chunk_targets(space, targets, builder)
+        return builder.build()
+
     def embed_chunks(self, paper_id: str | None = None) -> EmbeddingSummary:
         """Embed chunks (for one paper or all) with title and section context."""
 
