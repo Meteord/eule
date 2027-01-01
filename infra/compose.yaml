@@ -32,7 +32,7 @@ services:
       start_period: 30s
 
   grobid:
-    image: docker.io/grobid/grobid:0.8.2-crfsuite
+    image: docker.io/grobid/grobid:0.8.2-crf
     restart: unless-stopped
     ports:
       - "127.0.0.1:8070:8070"
