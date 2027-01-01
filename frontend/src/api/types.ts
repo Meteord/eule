@@ -128,6 +128,21 @@ export interface UploadMetadata {
 
 export type IngestInput = { mode: "upload"; file: File; metadata?: UploadMetadata } | { mode: "url"; value: string } | { mode: "identifier"; value: string };
 
+export interface IdentifierLookupCandidate {
+    title: string | null;
+    authors: string[];
+    year: number | null;
+    venue: string | null;
+    doi: string | null;
+    arxiv_id: string | null;
+    openalex_id: string | null;
+}
+
+export interface IdentifierLookupResponse {
+    provider: string;
+    items: IdentifierLookupCandidate[];
+}
+
 // --- Paper metadata, ratings and related papers ---
 
 export interface PaperUpdateRequest {

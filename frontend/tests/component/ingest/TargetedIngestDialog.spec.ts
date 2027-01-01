@@ -269,4 +269,170 @@ describe("TargetedIngestDialog", () => {
         expect(wrapperActive.find('[data-testid="target-active-job-alert"]').text()).toContain("parsing");
         expect(wrapperActive.find("[data-target-submit]").attributes("disabled")).toBeDefined();
     });
+
+    it("looks up candidates for an identifier-less stub and fills only the chosen identifier before confirmation", async () => {
+        const lookupResponse = {
+            provider: "openalex",
+            items: [
+                {
+                    title: "Attention Is All You Need",
+                    authors: ["Ashish Vaswani", "Noam Shazeer"],
+                    year: 2017,
+                    venue: "NeurIPS",
+                    doi: "10.1000/abc",
+                    arxiv_id: "1706.03762",
+                    openalex_id: "W2741809807"
+                },
+                {
+                    title: "Unidentifiable result",
+                    authors: [],
+                    year: 2020,
+                    venue: null,
+                    doi: null,
+                    arxiv_id: null,
+                    openalex_id: null
+                }
+            ]
+        };
+        const fetchMock = stubFetch((url, init = {}) => {
+            if (url === "/api/v1/papers/stub-1/identifier-candidates") return mockResponse(lookupResponse);
+            if (url === "/api/v1/papers/stub-1/ingest" && init.method === "POST") {
+                return mockResponse({ paper_id: "stub-1", job_id: "j1", status: "queued" }, { status: 202 });
+            }
+            return errorEnvelope(404, "not_found", "Not found");
+        });
+        const wrapper = await mountDialog(stubPaper({ doi: null, arxiv_id: null, openalex_id: null }));
+        await switchMode(wrapper, "Identifier");
+
+        await wrapper.find('[data-testid="identifier-lookup-button"]').trigger("click");
+        await flushPromises();
+
+        const results = wrapper.find('[data-testid="identifier-lookup-results"]');
+        expect(results.text()).toContain("Attention Is All You Need");
+        expect(results.text()).toContain("Ashish Vaswani, Noam Shazeer");
+        expect(results.text()).toContain("2017 · NeurIPS");
+        expect(wrapper.find('[data-testid="lookup-candidate-1"]').text()).toContain("cannot be selected");
+        expect(wrapper.find('[data-testid="lookup-use-1-doi"]').exists()).toBe(false);
+
+        const identifierInput = wrapper.find('[data-field="identifier"] input');
+        expect((identifierInput.element as HTMLInputElement).value).toBe("");
+        const postCalls = () => fetchMock.mock.calls.filter(([, init]) => (init?.method ?? "GET") === "POST");
+        expect(postCalls()).toHaveLength(0);
+
+        await wrapper.find('[data-testid="lookup-use-0-arxiv_id"]').trigger("click");
+        await flushPromises();
+        expect((identifierInput.element as HTMLInputElement).value).toBe("1706.03762");
+        expect(wrapper.text()).toContain("Filled from a lookup candidate");
+        expect(postCalls()).toHaveLength(0);
+
+        await submit(wrapper);
+        expect(postCalls()).toHaveLength(1);
+        expect(postCalls()[0][1]?.body).toBe(JSON.stringify({ source: "identifier", value: "1706.03762" }));
+        expect(wrapper.emitted("success")).toHaveLength(1);
+    });
+
+    it("shows lookup loading, empty and retryable error states without blocking manual identifiers", async () => {
+        let resolveFirst!: (response: Response) => void;
+        let lookupCalls = 0;
+        const fetchMock = stubFetch((url, init = {}) => {
+            if (url === "/api/v1/papers/stub-1/identifier-candidates") {
+                lookupCalls += 1;
+                if (lookupCalls === 1) {
+                    return new Promise<Response>(resolve => {
+                        resolveFirst = resolve;
+                    });
+                }
+                if (lookupCalls === 2) {
+                    return errorEnvelope(429, "lookup_rate_limited", "OpenAlex rate limit reached. Try again in a moment.", {
+                        provider: "openalex",
+                        retryable: true
+                    });
+                }
+                return mockResponse({ provider: "openalex", items: [] });
+            }
+            if (url === "/api/v1/papers/stub-1/ingest" && init.method === "POST") {
+                return mockResponse({ paper_id: "stub-1", job_id: "j1", status: "queued" }, { status: 202 });
+            }
+            return errorEnvelope(404, "not_found", "Not found");
+        });
+        const wrapper = await mountDialog(stubPaper({ doi: null, arxiv_id: null, openalex_id: null }));
+        await switchMode(wrapper, "Identifier");
+
+        await wrapper.find('[data-testid="identifier-lookup-button"]').trigger("click");
+        await flushPromises();
+        expect(wrapper.find('[data-testid="identifier-lookup-loading"]').exists()).toBe(true);
+
+        resolveFirst(mockResponse({ provider: "openalex", items: [] }));
+        await flushPromises();
+        expect(wrapper.find('[data-testid="identifier-lookup-empty"]').text()).toContain("No identifiable candidates found");
+
+        await wrapper.find('[data-testid="identifier-lookup-retry"]').trigger("click");
+        await flushPromises();
+        const error = wrapper.find('[data-testid="identifier-lookup-error"]');
+        expect(error.text()).toContain("OpenAlex rate limit reached. Try again in a moment.");
+        expect(error.find('[data-testid="identifier-lookup-retry"]').exists()).toBe(true);
+
+        await wrapper.find('[data-field="identifier"] input').setValue("10.1000/manual");
+        await submit(wrapper);
+        const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+        expect(post?.[1]?.body).toBe(JSON.stringify({ source: "identifier", value: "10.1000/manual" }));
+        expect(wrapper.emitted("success")).toHaveLength(1);
+    });
+
+    it("lets the user edit metadata after an empty lookup and look up again", async () => {
+        let lookupCalls = 0;
+        const updatedPaper = stubPaper({
+            title: "Corrected title",
+            manual_fields: ["title"],
+            doi: null,
+            arxiv_id: null,
+            openalex_id: null
+        });
+        stubFetch((url, init = {}) => {
+            if (url === "/api/v1/papers/stub-1/identifier-candidates") {
+                lookupCalls += 1;
+                return mockResponse({
+                    provider: "openalex",
+                    items:
+                        lookupCalls === 1
+                            ? []
+                            : [
+                                  {
+                                      title: "Corrected title",
+                                      authors: ["Ashish Vaswani"],
+                                      year: 2017,
+                                      venue: "NeurIPS",
+                                      doi: "10.1000/abc",
+                                      arxiv_id: null,
+                                      openalex_id: "W2741809807"
+                                  }
+                              ]
+                });
+            }
+            if (url === "/api/v1/papers/stub-1" && init.method === "PATCH") {
+                return mockResponse(updatedPaper);
+            }
+            return errorEnvelope(404, "not_found", "Not found");
+        });
+        const wrapper = await mountDialog(stubPaper({ title: "Wrong title", doi: null, arxiv_id: null, openalex_id: null }));
+        await switchMode(wrapper, "Identifier");
+        await wrapper.find('[data-testid="identifier-lookup-button"]').trigger("click");
+        await flushPromises();
+        expect(wrapper.find('[data-testid="identifier-lookup-empty"]').exists()).toBe(true);
+
+        await wrapper.find('[data-testid="identifier-lookup-edit-metadata"]').trigger("click");
+        await flushPromises();
+        await wrapper.find('[data-testid="metadata-title"] input').setValue("Corrected title");
+        await wrapper.find('[data-testid="metadata-save"]').trigger("click");
+        await flushPromises();
+
+        expect(wrapper.find('[data-testid="target-paper-title"]').text()).toContain("Corrected title");
+        expect(wrapper.find('[data-testid="identifier-lookup-empty"]').exists()).toBe(false);
+        expect(lookupCalls).toBe(1);
+
+        await wrapper.find('[data-testid="identifier-lookup-button"]').trigger("click");
+        await flushPromises();
+        expect(lookupCalls).toBe(2);
+        expect(wrapper.find('[data-testid="identifier-lookup-results"]').text()).toContain("Corrected title");
+    });
 });
