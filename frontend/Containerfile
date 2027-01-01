@@ -22,8 +22,10 @@ ENV XDG_CONFIG_HOME=/config \
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
 
-RUN mkdir -p /config /data \
-    && chown -R caddy:caddy /config /data
+RUN addgroup -S -g 10001 caddy \
+    && adduser -S -u 10001 -G caddy -h /home/caddy caddy \
+    && mkdir -p /config /data /home/caddy \
+    && chown -R caddy:caddy /config /data /home/caddy
 
 USER caddy
 
