@@ -9,7 +9,9 @@ from urllib.parse import urlparse
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.search.graph_models import parse_edge_weight_overrides
 from app.search.registry import parse_embedding_spaces, spaces_to_config
+from app.search.walk import DEFAULT_DECAY, DEFAULT_MAX_HOPS, DEFAULT_NODE_BUDGET
 
 # backend/app/core/config.py -> repository root
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -50,6 +52,9 @@ DEFAULT_LLM_MAX_RETRIES = 2
 DEFAULT_RETRIEVAL_TOP_K = 10
 DEFAULT_RETRIEVAL_RRF_K = 60
 DEFAULT_RETRIEVAL_OVERFETCH_FACTOR = 4
+DEFAULT_GRAPH_WALK_MAX_HOPS = DEFAULT_MAX_HOPS
+DEFAULT_GRAPH_WALK_MAX_NODES = DEFAULT_NODE_BUDGET
+DEFAULT_GRAPH_WALK_DECAY = DEFAULT_DECAY
 
 _NEO4J_URI_SCHEMES = frozenset({"bolt", "bolt+s", "bolt+ssc", "neo4j", "neo4j+s", "neo4j+ssc"})
 _S3_ENDPOINT_SCHEMES = frozenset({"http", "https"})
@@ -231,6 +236,16 @@ class Settings(BaseSettings):
     retrieval_top_k: int = Field(default=DEFAULT_RETRIEVAL_TOP_K, ge=1, le=100)
     retrieval_rrf_k: int = Field(default=DEFAULT_RETRIEVAL_RRF_K, ge=1)
     retrieval_overfetch_factor: int = Field(default=DEFAULT_RETRIEVAL_OVERFETCH_FACTOR, ge=1, le=20)
+
+    graph_walk_max_hops: int = Field(default=DEFAULT_GRAPH_WALK_MAX_HOPS, ge=1, le=10)
+    graph_walk_max_nodes: int = Field(default=DEFAULT_GRAPH_WALK_MAX_NODES, ge=1, le=500)
+    graph_walk_decay: float = Field(default=DEFAULT_GRAPH_WALK_DECAY, gt=0, le=1)
+    graph_walk_edge_weights: Any = Field(default_factory=dict)
+
+    @field_validator("graph_walk_edge_weights", mode="before")
+    @classmethod
+    def _validate_graph_walk_edge_weights(cls, value: object) -> dict[str, float]:
+        return parse_edge_weight_overrides(value)
 
     @field_validator("blob_backend", mode="before")
     @classmethod

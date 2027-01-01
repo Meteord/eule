@@ -31,6 +31,8 @@ backend/evals/
 - **notes** — expected seeded note key;
 - **figures** — caption-matching queries and `requires_visual: true` queries that need the multimodal image space, since the caption wording alone does not describe the visual content;
 - **filters** — `category` (including descendants), `year_from`/`year_to`, `author`, `paper` and `section_kind`, including note and figure filters.
+- **multi_hop** — relational queries whose expected nodes require combining evidence across a note/claim, passage and paper (for example a researcher claim grounded in a paper section);
+- **relational** — queries whose expected nodes are linked by shared categories or related notes/papers (graded expected lists with more than one node).
 
 Expected targets store stable corpus keys rather than graph UUIDs, so results remain comparable across runs after reseeding. The runner resolves keys to UUIDs after seeding. Validation rejects dangling keys, missing figure files, duplicate ids, bad relevance grades and invalid filter shapes.
 
@@ -118,15 +120,15 @@ Results are written as JSON and are intended to be committed (without secrets) s
             "version": "1",
             "queries_version": "1",
             "papers": 4,
-            "queries": 32
+            "queries": 39
         }
     },
     "summary": {
         "hybrid": {
-            "overall": { "queries": 32, "recall_at_k": 0.0, "mrr": 0.0, "ndcg_at_10": 0.0 },
+            "overall": { "queries": 39, "recall_at_k": 0.0, "mrr": 0.0, "ndcg_at_10": 0.0 },
             "by_result_type": {
-                "paper": { "queries": 17, "recall_at_k": 0.0, "mrr": 0.0, "ndcg_at_10": 0.0 },
-                "note": { "queries": 6, "recall_at_k": 0.0, "mrr": 0.0, "ndcg_at_10": 0.0 },
+                "paper": { "queries": 20, "recall_at_k": 0.0, "mrr": 0.0, "ndcg_at_10": 0.0 },
+                "note": { "queries": 10, "recall_at_k": 0.0, "mrr": 0.0, "ndcg_at_10": 0.0 },
                 "figure": { "queries": 9, "recall_at_k": 0.0, "mrr": 0.0, "ndcg_at_10": 0.0 }
             }
         }

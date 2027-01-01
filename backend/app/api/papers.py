@@ -10,6 +10,7 @@ from app.api.dependencies import (
     get_current_user_id,
     get_papers_repository,
     get_ratings_repository,
+    get_related_papers_service,
 )
 from app.api.errors import ApiError, ErrorResponse
 from app.graph.categories import CategoryRepositoryProtocol
@@ -22,6 +23,11 @@ from app.graph.papers import (
     PaperStatus,
 )
 from app.graph.ratings import RatingRepositoryProtocol
+from app.search.related import (
+    DEFAULT_RELATED_LIMIT,
+    MAX_RELATED_LIMIT,
+    RelatedPapersService,
+)
 
 router = APIRouter(tags=["papers"])
 
@@ -50,6 +56,28 @@ class PaperResponse(BaseModel):
 
 class PaperListResponse(BaseModel):
     items: list[PaperResponse]
+    limit: int
+    offset: int
+    total: int
+
+
+class RelatedReasonResponse(BaseModel):
+    type: str
+    description: str
+    detail: str | None = None
+
+
+class RelatedPaperResponse(BaseModel):
+    id: str
+    title: str | None = None
+    year: int | None = None
+    venue: str | None = None
+    score: float
+    reasons: list[RelatedReasonResponse]
+
+
+class RelatedPaperListResponse(BaseModel):
+    items: list[RelatedPaperResponse]
     limit: int
     offset: int
     total: int
@@ -202,6 +230,46 @@ def get_paper(
         ratings=ratings,
         user_id=user_id,
     )[0]
+
+
+@router.get(
+    "/papers/{paper_id}/related",
+    response_model=RelatedPaperListResponse,
+    summary="Get graph-related papers",
+    responses={404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+)
+def related_papers(
+    paper_id: str,
+    service: Annotated[RelatedPapersService, Depends(get_related_papers_service)],
+    limit: Annotated[int, Query(ge=1, le=MAX_RELATED_LIMIT)] = DEFAULT_RELATED_LIMIT,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> RelatedPaperListResponse:
+    page = service.related(paper_id, limit=limit, offset=offset)
+    if page is None:
+        raise ApiError(404, "not_found", "Paper not found", {"id": paper_id})
+    return RelatedPaperListResponse(
+        items=[
+            RelatedPaperResponse(
+                id=item.paper_id,
+                title=item.title,
+                year=item.year,
+                venue=item.venue,
+                score=item.score,
+                reasons=[
+                    RelatedReasonResponse(
+                        type=reason.type,
+                        description=reason.description,
+                        detail=reason.detail,
+                    )
+                    for reason in item.reasons
+                ],
+            )
+            for item in page.items
+        ],
+        limit=page.limit,
+        offset=page.offset,
+        total=page.total,
+    )
 
 
 @router.patch(

@@ -30,12 +30,17 @@ from app.graph.papers import PaperRepositoryProtocol, PapersRepository
 from app.graph.ratings import RatingRepositoryProtocol, RatingsRepository
 from app.graph.schema import apply_schema
 from app.llm.service import LLMService
+from app.search.anchors import EntityAnchorService
 from app.search.factory import build_embedding_service
+from app.search.graph_models import GraphRepositoryProtocol
+from app.search.graph_repository import Neo4jGraphRepository
 from app.search.registry import EmbeddingSpaceRegistry, parse_embedding_spaces
+from app.search.related import RelatedPapersService
 from app.search.repository import Neo4jSearchRepository
 from app.search.retrieval import SearchService
 from app.search.service import EmbeddingService
 from app.search.store import Neo4jVectorStore
+from app.search.walk import GraphWalkService, WalkConfig
 from app.storage import BlobStore, create_blob_store
 from app.workers.jobs import JobService
 
@@ -70,6 +75,10 @@ def create_app(
     embedding_service: EmbeddingService | None = None,
     llm_service: LLMService | None = None,
     search_service: SearchService | None = None,
+    graph_repository: GraphRepositoryProtocol | None = None,
+    graph_walk_service: GraphWalkService | None = None,
+    anchor_service: EntityAnchorService | None = None,
+    related_papers_service: RelatedPapersService | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -133,6 +142,27 @@ def create_app(
                     client.close()
                     raise
 
+        resolved_graph_repository = graph_repository or Neo4jGraphRepository(
+            client,
+            registry=embedding_registry,
+        )
+        walk_config = (
+            WalkConfig.from_settings(resolved_settings)
+            if resolved_settings is not None
+            else WalkConfig()
+        )
+        resolved_graph_walk_service = graph_walk_service or GraphWalkService(
+            repository=resolved_graph_repository,
+            config=walk_config,
+        )
+        resolved_anchor_service = anchor_service or EntityAnchorService(
+            repository=resolved_graph_repository,
+        )
+        resolved_related_papers_service = related_papers_service or RelatedPapersService(
+            repository=resolved_graph_repository,
+            walk_service=resolved_graph_walk_service,
+        )
+
         resolved_search_service = search_service
         if resolved_search_service is None:
             resolved_search_service = SearchService(
@@ -168,6 +198,10 @@ def create_app(
         app.state.embedding_service = resolved_embedding_service
         app.state.llm_service = resolved_llm_service
         app.state.search_service = resolved_search_service
+        app.state.graph_repository = resolved_graph_repository
+        app.state.graph_walk_service = resolved_graph_walk_service
+        app.state.anchor_service = resolved_anchor_service
+        app.state.related_papers_service = resolved_related_papers_service
         try:
             yield
         finally:
