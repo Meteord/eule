@@ -17,7 +17,7 @@ Decisions are recorded following [ADR 0001](0001-record-architecture-decisions.m
 | [0011](0011-blob-storage.md)                          | Blob storage on the filesystem behind an interface                       | Superseded by [0019](0019-s3-compatible-blob-storage.md) |
 | [0012](0012-defer-zotero-integration.md)              | Defer Zotero integration; keep the source adapter interface              | Accepted                                                 |
 | [0013](0013-frontend-architecture.md)                 | Frontend: Vue 3 SPA with Vuetify, query cache instead of a store         | Accepted                                                 |
-| [0014](0014-local-only-deployment-with-podman.md)     | Local-only deployment with Podman                                        | Accepted                                                 |
+| [0014](0014-local-only-deployment-with-podman.md)     | Local-only deployment with Podman                                        | Superseded by [0025](0025-containerized-local-stack.md)  |
 | [0015](0015-api-conventions.md)                       | API conventions                                                          | Accepted                                                 |
 | [0016](0016-reingest-preservation-and-stub-merge.md)  | Re-ingest preservation and stub merge                                    | Accepted                                                 |
 | [0017](0017-evidence-gated-claims.md)                 | Evidence-gated claims                                                    | Accepted                                                 |
@@ -28,6 +28,7 @@ Decisions are recorded following [ADR 0001](0001-record-architecture-decisions.m
 | [0022](0022-agentic-graph-rag.md)                     | Agentic Graph RAG: bounded, read-only graph exploration                  | Accepted                                                 |
 | [0023](0023-pydantic-ai-llm-layer.md)                 | Use PydanticAI for the LLM layer and agent runtime                       | Accepted                                                 |
 | [0024](0024-figure-section-association.md)            | Figure-to-section association for inline placement                       | Accepted                                                 |
+| [0025](0025-containerized-local-stack.md)             | Containerize the full local stack                                        | Accepted                                                 |
 
 ## Adding a decision
 

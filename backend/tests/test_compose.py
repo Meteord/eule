@@ -93,3 +93,81 @@ def test_env_example_defines_backend_and_s3_settings() -> None:
     assert values["EULE_BLOB_S3_REGION"]
     assert values["EULE_BLOB_S3_ACCESS_KEY"]
     assert values["EULE_BLOB_S3_SECRET_KEY"]
+
+
+def test_compose_builds_api_worker_and_frontend_with_internal_endpoints() -> None:
+    compose = _compose()
+    services = compose["services"]
+
+    assert {"api", "worker", "frontend"} <= set(services)
+    assert "eule_data" in compose["volumes"]
+
+    for name in ("api", "worker"):
+        service = services[name]
+        assert service["build"] == {"context": "../backend", "dockerfile": "Containerfile"}
+        assert service["image"] == "eule-backend:local"
+        assert service["env_file"] == ["../.env"]
+        assert "eule_data:/data" in service["volumes"]
+        environment = service["environment"]
+        assert environment["EULE_NEO4J_URI"] == "bolt://neo4j:7687"
+        assert environment["EULE_GROBID_URL"] == "http://grobid:8070"
+        assert environment["EULE_BLOB_S3_ENDPOINT_URL"] == "http://rustfs:9000"
+        assert environment["EULE_QUEUE_DB_PATH"] == "/data/queue.db"
+        assert environment["EULE_BLOB_DIR"] == "/data/blobs"
+        depends_on = service["depends_on"]
+        assert depends_on["neo4j"]["condition"] == "service_healthy"
+        assert depends_on["rustfs"]["condition"] == "service_healthy"
+        assert depends_on["rustfs-init"]["condition"] == "service_completed_successfully"
+
+    assert services["api"]["ports"] == ["127.0.0.1:8000:8000"]
+    assert "healthcheck" in services["api"]
+    assert services["worker"]["command"] == ["huey_consumer", "app.workers.huey", "-w", "2"]
+    assert services["worker"]["depends_on"]["grobid"]["condition"] == "service_healthy"
+    assert services["worker"]["healthcheck"] == {"disable": True}
+
+    frontend = services["frontend"]
+    assert frontend["build"] == {"context": "../frontend", "dockerfile": "Containerfile"}
+    assert frontend["image"] == "eule-frontend:local"
+    assert frontend["ports"] == ["127.0.0.1:5173:8080"]
+    assert frontend["depends_on"]["api"]["condition"] == "service_healthy"
+    assert "healthcheck" in frontend
+    assert frontend["healthcheck"]["test"][1] == (
+        "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"
+    )
+
+
+def test_container_files_build_backend_api_worker_and_spa() -> None:
+    backend_containerfile = (REPO_ROOT / "backend" / "Containerfile").read_text(encoding="utf-8")
+    assert "uv sync --frozen --no-dev --no-install-project" in backend_containerfile
+    assert "USER eule" in backend_containerfile
+    assert "HEALTHCHECK" in backend_containerfile
+    assert "http://127.0.0.1:8000/api/v1/health" in backend_containerfile
+    assert 'CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]' in (
+        backend_containerfile
+    )
+    assert ":latest" not in backend_containerfile
+    assert (REPO_ROOT / "backend" / ".containerignore").is_file()
+
+    frontend_containerfile = (REPO_ROOT / "frontend" / "Containerfile").read_text(encoding="utf-8")
+    assert "corepack pnpm install --frozen-lockfile" in frontend_containerfile
+    assert "corepack pnpm build" in frontend_containerfile
+    assert "caddy" in frontend_containerfile
+    assert "USER caddy" in frontend_containerfile
+    assert "chown -R caddy:caddy /config /data" in frontend_containerfile
+    assert "HEALTHCHECK" in frontend_containerfile
+    assert "http://127.0.0.1:8080/" in frontend_containerfile
+    assert "EXPOSE 8080" in frontend_containerfile
+    assert ":latest" not in frontend_containerfile
+    assert (REPO_ROOT / "frontend" / ".containerignore").is_file()
+
+    caddyfile = (REPO_ROOT / "frontend" / "Caddyfile").read_text(encoding="utf-8")
+    assert caddyfile.startswith(":8080 {")
+    assert "reverse_proxy api:8000" in caddyfile
+    assert "try_files {path} /index.html" in caddyfile
+    assert "root * /srv" in caddyfile
+
+    for path in (
+        REPO_ROOT / "backend" / "Containerfile",
+        REPO_ROOT / "frontend" / "Containerfile",
+    ):
+        assert path.name == "Containerfile"

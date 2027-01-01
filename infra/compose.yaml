@@ -1,12 +1,14 @@
-# Local dependency stack for Eule development.
+# Local Eule stack for development and single-machine use.
 # Runtime: Podman (podman compose / podman-compose). Never Docker.
 #
 #   cp .env.example .env        # from the repository root, set secrets
-#   podman compose --env-file .env -f infra/compose.yaml up -d
+#   podman compose --env-file .env -f infra/compose.yaml up -d --build
 #
 # All ports are bound to localhost only. The API is unauthenticated (ADR 0006).
 # rustfs-init is a one-shot service that waits for RustFS and creates the
 # configured blob bucket; it exits successfully once the bucket exists.
+# api, worker and frontend are built from backend/ and frontend/ Containerfiles
+# and use internal service URLs instead of the host localhost values in .env.
 
 services:
   neo4j:
@@ -87,6 +89,87 @@ services:
           aws s3api create-bucket --bucket "$$EULE_BLOB_S3_BUCKET" --endpoint-url "$$endpoint"
         fi
 
+  api:
+    build:
+      context: ../backend
+      dockerfile: Containerfile
+    image: eule-backend:local
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      EULE_NEO4J_URI: bolt://neo4j:7687
+      EULE_GROBID_URL: http://grobid:8070
+      EULE_BLOB_S3_ENDPOINT_URL: http://rustfs:9000
+      EULE_QUEUE_DB_PATH: /data/queue.db
+      EULE_BLOB_DIR: /data/blobs
+    volumes:
+      - eule_data:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      neo4j:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  worker:
+    build:
+      context: ../backend
+      dockerfile: Containerfile
+    image: eule-backend:local
+    restart: unless-stopped
+    command: ["huey_consumer", "app.workers.huey", "-w", "2"]
+    env_file:
+      - ../.env
+    environment:
+      EULE_NEO4J_URI: bolt://neo4j:7687
+      EULE_GROBID_URL: http://grobid:8070
+      EULE_BLOB_S3_ENDPOINT_URL: http://rustfs:9000
+      EULE_QUEUE_DB_PATH: /data/queue.db
+      EULE_BLOB_DIR: /data/blobs
+    volumes:
+      - eule_data:/data
+    depends_on:
+      neo4j:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+      grobid:
+        condition: service_healthy
+    # The image healthcheck probes the API; the worker does not serve HTTP.
+    healthcheck:
+      disable: true
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Containerfile
+    image: eule-frontend:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5173:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
 volumes:
   neo4j_data:
   rustfs_data:
+  eule_data:

@@ -34,7 +34,7 @@ docs/                    VitePress documentation site (pnpm project, English onl
   operations/            local stack, configuration (canonical env reference), backups
   development/           contributor guide and notes on the docs site
   .vitepress/            VitePress config, theme; cache and build output are gitignored
-infra/compose.yaml       Podman compose stack: neo4j + rustfs + grobid
+infra/compose.yaml       Podman compose stack: neo4j + rustfs + grobid + api + worker + frontend (Containerfiles)
 .env.example             documented environment variables (copy to .env)
 .github/                 issue/PR templates, CI, Trivy and Docs workflows
 .coderabbit.yaml         CodeRabbit pull request review configuration
@@ -60,11 +60,14 @@ Hooks run on `git commit`. `no-commit-to-branch` blocks direct commits to `main`
 **Containers — Podman only.** Never use `docker` / `docker compose` in commands, scripts or docs. Run from the repository root:
 
 ```bash
-podman compose --env-file .env -f infra/compose.yaml up -d
+podman compose --env-file .env -f infra/compose.yaml up -d --build   # full stack; SPA on :5173
+podman compose --env-file .env -f infra/compose.yaml up -d neo4j grobid rustfs rustfs-init   # deps only for host dev
 podman compose --env-file .env -f infra/compose.yaml ps
-podman compose --env-file .env -f infra/compose.yaml logs -f neo4j grobid rustfs
+podman compose --env-file .env -f infra/compose.yaml logs -f api worker frontend
 podman compose --env-file .env -f infra/compose.yaml down
 ```
+
+The full stack builds `backend/Containerfile` (API + worker) and `frontend/Containerfile` (pnpm build served by Caddy with `/api` proxy) and passes the root `.env` to the containers while overriding internal service URLs. See `docs/operations/local-stack.md`.
 
 (If `podman compose` is not available, `podman-compose` works; if the compose provider ignores `--env-file`, export the variables from `.env` first.)
 
