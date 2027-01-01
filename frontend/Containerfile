@@ -16,7 +16,18 @@ RUN corepack pnpm build
 
 FROM docker.io/library/caddy:2.10-alpine AS runtime
 
+ENV XDG_CONFIG_HOME=/config \
+    XDG_DATA_HOME=/data
+
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
 
-EXPOSE 80
+RUN mkdir -p /config /data \
+    && chown -R caddy:caddy /config /data
+
+USER caddy
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1

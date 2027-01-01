@@ -27,8 +27,8 @@ podman compose --env-file .env -f infra/compose.yaml down
 
 Open the SPA at `http://localhost:5173`. The frontend container (Caddy) serves the built SPA and proxies `/api/*` to the API container, so the SPA uses the same relative `/api` URLs as in development. The API is also published directly on `http://localhost:8000` (`/api/v1/health`, `/api/docs`).
 
-- `api` and `worker` are built from `backend/Containerfile` (multi-stage uv build of `backend/uv.lock`, non-root user) and share the named `eule_data` volume for the SQLite queue database.
-- `frontend` is built from `frontend/Containerfile` (pnpm build, served by Caddy) and waits for the API healthcheck.
+- `api` and `worker` are built from `backend/Containerfile` (multi-stage uv build of `backend/uv.lock`, non-root user, image healthcheck against `/api/v1/health` for the API; compose disables it on the worker) and share the named `eule_data` volume for the SQLite queue database.
+- `frontend` is built from `frontend/Containerfile` (pnpm build, served by Caddy as the non-root `caddy` user on port `8080` with a healthcheck) and waits for the API healthcheck.
 - The root `.env` is passed into the API and worker containers, but compose overrides the browser/host endpoints with internal service URLs: `EULE_NEO4J_URI=bolt://neo4j:7687`, `EULE_BLOB_S3_ENDPOINT_URL=http://rustfs:9000`, `EULE_GROBID_URL=http://grobid:8070`, `EULE_QUEUE_DB_PATH=/data/queue.db` and `EULE_BLOB_DIR=/data/blobs`. The `localhost` values in `.env` stay correct for host development. If you configure a local embedding server on the host instead of a cloud endpoint, use an address reachable from the container (for example `http://host.containers.internal:<port>/v1` as `EULE_EMBEDDING_API_URL`) or run the backend on the host.
 - `rustfs-init` is a one-shot service: it waits for the RustFS healthcheck, creates the bucket configured by `EULE_BLOB_S3_BUCKET` idempotently, then exits successfully. A fresh stack therefore has the bucket ready for the API without manual console steps. `.env.example` selects the `s3` blob backend with RustFS on `http://localhost:9000` and the shared `EULE_BLOB_S3_*` credentials; the compose init service uses the internal `http://rustfs:9000` endpoint.
 
@@ -66,16 +66,16 @@ Host processes use the `localhost` endpoints from `.env` (`bolt://localhost:7687
 
 ## Containers and ports
 
-| Service       | Port(s)                                 | Notes                                                                    |
-| ------------- | --------------------------------------- | ------------------------------------------------------------------------ |
-| `neo4j`       | `127.0.0.1:7474` browser, `7687` bolt   | Data in the `neo4j_data` named volume                                    |
-| `grobid`      | `127.0.0.1:8070`                        | `JAVA_OPTS=-Xmx2g`                                                       |
-| `rustfs`      | `127.0.0.1:9000` S3 API, `9001` console | Blob data in the `rustfs_data` named volume; healthcheck `/health/ready` |
-| `rustfs-init` | none                                    | One-shot bucket initialization after RustFS is healthy; exits 0          |
-| `api`         | `127.0.0.1:8000`                        | Built from `backend/Containerfile`; unauthenticated, localhost only      |
-| `worker`      | none                                    | Same image as `api`; runs `huey_consumer app.workers.huey -w 2`          |
-| `frontend`    | `127.0.0.1:5173` → Caddy `80`           | Built from `frontend/Containerfile`; serves SPA and proxies `/api`       |
-| Docs          | `5174` (host)                           | VitePress dev server                                                     |
+| Service       | Port(s)                                 | Notes                                                                              |
+| ------------- | --------------------------------------- | ---------------------------------------------------------------------------------- |
+| `neo4j`       | `127.0.0.1:7474` browser, `7687` bolt   | Data in the `neo4j_data` named volume                                              |
+| `grobid`      | `127.0.0.1:8070`                        | `JAVA_OPTS=-Xmx2g`                                                                 |
+| `rustfs`      | `127.0.0.1:9000` S3 API, `9001` console | Blob data in the `rustfs_data` named volume; healthcheck `/health/ready`           |
+| `rustfs-init` | none                                    | One-shot bucket initialization after RustFS is healthy; exits 0                    |
+| `api`         | `127.0.0.1:8000`                        | Built from `backend/Containerfile`; unauthenticated, localhost only                |
+| `worker`      | none                                    | Same image as `api`; runs `huey_consumer app.workers.huey -w 2`                    |
+| `frontend`    | `127.0.0.1:5173` → Caddy `8080`         | Built from `frontend/Containerfile`; non-root Caddy, serves SPA and proxies `/api` |
+| Docs          | `5174` (host)                           | VitePress dev server                                                               |
 
 Storage:
 

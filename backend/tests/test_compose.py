@@ -123,19 +123,25 @@ def test_compose_builds_api_worker_and_frontend_with_internal_endpoints() -> Non
     assert "healthcheck" in services["api"]
     assert services["worker"]["command"] == ["huey_consumer", "app.workers.huey", "-w", "2"]
     assert services["worker"]["depends_on"]["grobid"]["condition"] == "service_healthy"
+    assert services["worker"]["healthcheck"] == {"disable": True}
 
     frontend = services["frontend"]
     assert frontend["build"] == {"context": "../frontend", "dockerfile": "Containerfile"}
     assert frontend["image"] == "eule-frontend:local"
-    assert frontend["ports"] == ["127.0.0.1:5173:80"]
+    assert frontend["ports"] == ["127.0.0.1:5173:8080"]
     assert frontend["depends_on"]["api"]["condition"] == "service_healthy"
     assert "healthcheck" in frontend
+    assert frontend["healthcheck"]["test"][1] == (
+        "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"
+    )
 
 
 def test_container_files_build_backend_api_worker_and_spa() -> None:
     backend_containerfile = (REPO_ROOT / "backend" / "Containerfile").read_text(encoding="utf-8")
     assert "uv sync --frozen --no-dev --no-install-project" in backend_containerfile
     assert "USER eule" in backend_containerfile
+    assert "HEALTHCHECK" in backend_containerfile
+    assert "http://127.0.0.1:8000/api/v1/health" in backend_containerfile
     assert 'CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]' in (
         backend_containerfile
     )
@@ -146,10 +152,16 @@ def test_container_files_build_backend_api_worker_and_spa() -> None:
     assert "corepack pnpm install --frozen-lockfile" in frontend_containerfile
     assert "corepack pnpm build" in frontend_containerfile
     assert "caddy" in frontend_containerfile
+    assert "USER caddy" in frontend_containerfile
+    assert "chown -R caddy:caddy /config /data" in frontend_containerfile
+    assert "HEALTHCHECK" in frontend_containerfile
+    assert "http://127.0.0.1:8080/" in frontend_containerfile
+    assert "EXPOSE 8080" in frontend_containerfile
     assert ":latest" not in frontend_containerfile
     assert (REPO_ROOT / "frontend" / ".containerignore").is_file()
 
     caddyfile = (REPO_ROOT / "frontend" / "Caddyfile").read_text(encoding="utf-8")
+    assert caddyfile.startswith(":8080 {")
     assert "reverse_proxy api:8000" in caddyfile
     assert "try_files {path} /index.html" in caddyfile
     assert "root * /srv" in caddyfile
