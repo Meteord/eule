@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.main import create_app
-from app.search.models import SearchFilters
+from app.search.models import MAX_SEARCH_DEPTH, SearchFilters
 from app.search.provider import EmbeddingProviders, EmbeddingTransientError
 from app.search.registry import parse_embedding_spaces
 from app.search.retrieval import SearchService
@@ -111,6 +111,7 @@ def test_search_endpoint_returns_typed_hits_with_paper_context_and_debug() -> No
     assert body["query"] == "attention"
     assert body["mode"] == "hybrid"
     assert body["top_k"] == 10
+    assert body["offset"] == 0
     assert body["total"] == 3
     hits = body["hits"]
     assert [hit["type"] for hit in hits] == ["paper", "note", "figure"]
@@ -214,6 +215,107 @@ def test_search_passes_filters_and_overfetches_to_repository() -> None:
     assert all(call.limit == 4 and call.fetch_limit == 16 for call in repository.calls)
 
 
+def test_search_pagination_slices_deterministic_ranking() -> None:
+    notes = tuple(note_candidate(f"n{index}", title=f"Note {index}") for index in range(5))
+    repository = FakeSearchRepository(fulltext_results={"Note": notes})
+    service = _service(repository)
+
+    with _client(service) as client:
+        full = client.get(
+            "/api/v1/search",
+            params={
+                "q": "attention",
+                "mode": "keyword",
+                "types": "note",
+                "top_k": "5",
+            },
+        )
+        pages = [
+            client.get(
+                "/api/v1/search",
+                params={
+                    "q": "attention",
+                    "mode": "keyword",
+                    "types": "note",
+                    "top_k": "2",
+                    "offset": str(offset),
+                },
+            )
+            for offset in (0, 2, 4)
+        ]
+        repeated = client.get(
+            "/api/v1/search",
+            params={
+                "q": "attention",
+                "mode": "keyword",
+                "types": "note",
+                "top_k": "2",
+                "offset": "2",
+            },
+        )
+
+    assert full.status_code == 200
+    full_body = full.json()
+    assert full_body["offset"] == 0
+    assert full_body["total"] == 5
+    page_bodies = [page.json() for page in pages]
+    assert [page.status_code for page in pages] == [200, 200, 200]
+    assert [page_body["offset"] for page_body in page_bodies] == [0, 2, 4]
+    assert [len(page_body["hits"]) for page_body in page_bodies] == [2, 2, 1]
+    assert all(page_body["total"] == 5 for page_body in page_bodies)
+    concatenated = [hit["id"] for page_body in page_bodies for hit in page_body["hits"]]
+    assert concatenated == [hit["id"] for hit in full_body["hits"]]
+    assert repeated.status_code == 200
+    assert repeated.json() == page_bodies[1]
+
+
+def test_search_pagination_returns_empty_page_past_the_end() -> None:
+    repository = FakeSearchRepository(
+        fulltext_results={"Note": (note_candidate("n1"), note_candidate("n2"))}
+    )
+    service = _service(repository)
+
+    with _client(service) as client:
+        response = client.get(
+            "/api/v1/search",
+            params={
+                "q": "attention",
+                "mode": "keyword",
+                "types": "note",
+                "top_k": "5",
+                "offset": "10",
+            },
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["offset"] == 10
+    assert body["total"] == 2
+    assert body["hits"] == []
+
+
+def test_search_offset_expands_source_prefix_and_overfetch() -> None:
+    repository = _repository()
+    service = _service(repository)
+
+    with _client(service) as client:
+        response = client.get(
+            "/api/v1/search",
+            params={
+                "q": "attention",
+                "mode": "keyword",
+                "top_k": "4",
+                "offset": "6",
+                "category": "cat-1",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["offset"] == 6
+    assert repository.calls
+    assert all(call.limit == 10 and call.fetch_limit == 40 for call in repository.calls)
+
+
 def test_search_uses_configured_default_top_k() -> None:
     service = _service(_repository(), default_top_k=3)
 
@@ -234,6 +336,10 @@ def test_search_uses_configured_default_top_k() -> None:
         {"q": "x", "types": " "},
         {"q": "x", "top_k": "0"},
         {"q": "x", "top_k": "101"},
+        {"q": "x", "offset": "-1"},
+        {"q": "x", "offset": "not-an-int"},
+        {"q": "x", "offset": str(MAX_SEARCH_DEPTH)},
+        {"q": "x", "offset": "491", "top_k": "10"},
         {"q": "x", "category": " "},
         {"q": "x", "author": " "},
         {"q": "x", "paper_id": " "},

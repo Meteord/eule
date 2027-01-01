@@ -24,6 +24,7 @@ from app.search.models import (
     DEFAULT_OVERFETCH_FACTOR,
     DEFAULT_RRF_K,
     DEFAULT_SEARCH_TOP_K,
+    MAX_SEARCH_DEPTH,
     MAX_SEARCH_TOP_K,
     SEARCH_MODES,
     SEARCH_TYPES,
@@ -209,6 +210,12 @@ class SearchService:
             or not 1 <= top_k <= MAX_SEARCH_TOP_K
         ):
             raise ValueError(f"top_k must be between 1 and {MAX_SEARCH_TOP_K}")
+        offset = request.offset
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
+        depth = offset + top_k
+        if depth > MAX_SEARCH_DEPTH:
+            raise ValueError(f"offset + top_k must be at most {MAX_SEARCH_DEPTH}")
         filters = request.filters
         if (
             filters.year_from is not None
@@ -231,7 +238,10 @@ class SearchService:
         query_vectors = self._embed_query_spaces(query, spaces_to_embed)
 
         lucene_text = lucene_query_text(query) if keyword_specs else ""
-        fetch_limit = top_k * self._overfetch_factor if filters.active else top_k
+        # Each source contributes a prefix of ``depth`` candidates so RRF ranks
+        # stay global source ranks (never page-local) and the requested offset
+        # is sliceable from the fused ranking.
+        fetch_limit = depth * self._overfetch_factor if filters.active else depth
         tasks: list[tuple[str, Callable[[], tuple[SearchCandidate, ...]]]] = []
         if lucene_text:
             for source, label in keyword_specs:
@@ -242,7 +252,7 @@ class SearchService:
                             self._repository.search_fulltext,
                             label=label,
                             query=lucene_text,
-                            limit=top_k,
+                            limit=depth,
                             fetch_limit=fetch_limit,
                             filters=filters,
                         ),
@@ -257,7 +267,7 @@ class SearchService:
                         label=label,
                         space=space,
                         vector=query_vectors[space.name],
-                        limit=top_k,
+                        limit=depth,
                         fetch_limit=fetch_limit,
                         filters=filters,
                     ),
@@ -274,6 +284,7 @@ class SearchService:
             query=query,
             mode=request.mode,
             top_k=top_k,
+            offset=offset,
             total=len(fused),
-            hits=fused[:top_k],
+            hits=fused[offset:depth],
         )

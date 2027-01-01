@@ -11,6 +11,7 @@ from app.api.dependencies import get_search_service
 from app.api.errors import ApiError, ErrorResponse
 from app.graph.structure import SectionKind
 from app.search.models import (
+    MAX_SEARCH_DEPTH,
     MAX_SEARCH_TOP_K,
     SEARCH_TYPES,
     SearchFilters,
@@ -106,6 +107,7 @@ class SearchResponse(BaseModel):
     query: str
     mode: SearchMode
     top_k: int
+    offset: int
     total: int
     hits: list[SearchHitResponse]
 
@@ -245,6 +247,16 @@ def search(
         ),
     ] = None,
     top_k: Annotated[int | None, Query(ge=1, le=MAX_SEARCH_TOP_K)] = None,
+    offset: Annotated[
+        int,
+        Query(
+            ge=0,
+            description=(
+                "Zero-based offset into the fused ranking. "
+                f"`offset + top_k` must not exceed {MAX_SEARCH_DEPTH}."
+            ),
+        ),
+    ] = 0,
     category: Annotated[
         str | None,
         Query(
@@ -267,11 +279,18 @@ def search(
     cleaned_paper_id = _clean_optional_text(paper_id, "paper_id")
     if year_from is not None and year_to is not None and year_from > year_to:
         raise _validation_error("year_from", "must be less than or equal to year_to")
+    effective_top_k = service.default_top_k if top_k is None else top_k
+    if offset + effective_top_k > MAX_SEARCH_DEPTH:
+        raise _validation_error(
+            "offset",
+            f"offset + top_k must be less than or equal to {MAX_SEARCH_DEPTH}",
+        )
     request = SearchRequest(
         query=query_text,
         mode=mode,
         types=_parse_types(types),
         top_k=top_k,
+        offset=offset,
         filters=SearchFilters(
             category=cleaned_category,
             year_from=year_from,
@@ -287,6 +306,7 @@ def search(
         query=result.query,
         mode=result.mode,
         top_k=result.top_k,
+        offset=result.offset,
         total=result.total,
         hits=[_hit_response(hit) for hit in result.hits],
     )
