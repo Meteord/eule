@@ -53,7 +53,16 @@ All metric functions are pure and unit-tested offline with hand-computed values 
 The runner is **opt-in** and needs:
 
 - a running Neo4j configured through `.env` (`EULE_NEO4J_*`);
-- at least one configured embedding space (`EULE_EMBEDDING_SPACES`) and the provider settings it needs (`EULE_EMBEDDING_API_URL`, `EULE_EMBEDDING_API_KEY` for `openai_compatible`);
+- at least one configured embedding space (`EULE_EMBEDDING_SPACES`) and the provider settings it needs (`EULE_EMBEDDING_API_URL`, `EULE_EMBEDDING_API_KEY` for `openai_compatible`). For the documented first text baseline, set in `.env` (API key is your own secret, never committed):
+
+    ```bash
+    EULE_EMBEDDING_API_URL=https://api.mistral.ai/v1
+    EULE_EMBEDDING_API_KEY=
+    EULE_EMBEDDING_SPACES={"text":{"provider":"openai_compatible","model":"mistral-embed","version":"1","dims":1024,"modalities":["text"]}}
+    ```
+
+    See [Embedding spaces](../operations/configuration.md#embedding-spaces) for the schema, the empty-registry behavior and the backfill steps.
+
 - a configured blob backend for figure crops (`filesystem` works offline; `s3` uses the local RustFS stack);
 - for visual figure queries, an image-capable multimodal space and provider. The built-in `openai_compatible` adapter is text-only, so without an image space figures are evaluated through caption/OCR text only and the visual queries will miss, which is the expected graceful degradation from ADR 0010.
 
@@ -62,7 +71,7 @@ Use a **dedicated Neo4j database/stack** for evaluation or accept that the runne
 From the repository root, start the local containers and run the baseline:
 
 ```bash
-cp .env.example .env                       # set Neo4j credentials, blob backend and embedding spaces
+cp .env.example .env                       # set Neo4j credentials, blob backend and the baseline embedding spaces above
 podman compose --env-file .env -f infra/compose.yaml up -d neo4j rustfs rustfs-init
 cd backend
 uv run python -m evals.runner --output evals/results/baseline.json
@@ -100,11 +109,11 @@ Results are written as JSON and are intended to be committed (without secrets) s
             {
                 "name": "text",
                 "provider": "openai_compatible",
-                "model": "<embedding-model>",
+                "model": "mistral-embed",
                 "version": "1",
                 "dims": 1024,
                 "modalities": ["text"],
-                "embedding_meta": "openai_compatible/<embedding-model>@1"
+                "embedding_meta": "openai_compatible/mistral-embed@1"
             }
         ],
         "chunking": { "target_tokens": 500, "overlap_tokens": 75 },
@@ -145,7 +154,7 @@ Results are written as JSON and are intended to be committed (without secrets) s
             "ranked": [
                 {
                     "type": "paper",
-                    "key": "attention-is-all-you-need",
+                    "ref": "attention-is-all-you-need",
                     "section": "scaled-dot-product-attention",
                     "score": 0.032
                 }
@@ -159,15 +168,26 @@ The numeric placeholders above are illustrative only; real result files contain 
 
 ## Baseline status and initial choices
 
-No live baseline result is committed in issue #39 because the implementation environment had no embedding provider credentials or live services. Do not fabricate numbers; the first run with configured credentials should be saved with the command above and committed (for example `backend/evals/results/baseline.json`), with the resulting model/chunking trade-offs recorded here or in the PR.
+The first live baseline is committed as `backend/evals/results/baseline.json` (run against the local Podman stack with the `mistral-embed` text space). The model configuration is `text` → `openai_compatible` / `mistral-embed` / version `1` / `dims: 1024` / `text` modality (`embedding_meta: openai_compatible/mistral-embed@1`); the image space remains unconfigured until #51, so figure vectors come from caption/OCR text only.
 
 The recorded configuration defaults are:
 
 - **chunking:** target 500 tokens, overlap 75 tokens (ADR 0009 default; configurable through `EULE_CHUNK_TARGET_TOKENS`/`EULE_CHUNK_OVERLAP_TOKENS`);
 - **fusion:** Reciprocal Rank Fusion `k = 60`, over-fetch factor 4, default `top_k = 10`;
-- **embedding spaces:** model-agnostic registry (`EULE_EMBEDDING_SPACES`); the text space provides passages, papers, notes and figure caption/OCR embeddings, and an optional multimodal image space adds figure crop vectors for visual matching.
+- **evaluation:** `top_k = 10`, recall@k cutoff 10, nDCG@10, modes hybrid/keyword/semantic; corpus `eule-retrieval-corpus-v1` (4 papers, 39 queries);
+- **embedding spaces:** model-agnostic registry (`EULE_EMBEDDING_SPACES`); the text space provides passages, papers, notes and figure caption/OCR embeddings, and an optional multimodal image space adds figure crop vectors for visual matching. The default empty registry stays supported but makes `hybrid` keyword-only and `semantic` empty, and the runner refuses semantic/hybrid evaluation without spaces.
 
-To compare candidates once credentials are available, run the same corpus with alternative configured spaces or `EULE_CHUNK_*` values into separate result files and use `--compare`, recording recall@k, MRR and nDCG@10 per mode/result type and the trade-offs. A new embedding model should use a new space name and schema setup per ADR 0009.
+Baseline summary (macro averages, 39 queries):
+
+| Mode     | Recall@10 | MRR   | nDCG@10 |
+| -------- | --------- | ----- | ------- |
+| hybrid   | 1.000     | 0.968 | 0.973   |
+| keyword  | 0.974     | 0.962 | 0.960   |
+| semantic | 0.974     | 0.944 | 0.950   |
+
+Per result type: hybrid paper 1.000/0.975/0.979, note 1.000/1.000/0.992, figure 1.000/0.917/0.937; semantic paper 0.950/0.925/0.932. The hybrid pipeline beats keyword and semantic alone on every headline metric in this corpus. Figure queries are evaluated through caption/OCR text only until an image-capable space exists; re-run the baseline after adding one or changing the model/chunking.
+
+To compare candidates, run the same corpus with alternative configured spaces or `EULE_CHUNK_*` values into separate result files and use `--compare`, recording the metric deltas and trade-offs. A new embedding model should use a new space name and schema setup per ADR 0009.
 
 ## Offline tests
 

@@ -28,8 +28,8 @@ cp .env.example .env
 | `EULE_MISTRAL_OCR_TIMEOUT_SECONDS`, `EULE_MISTRAL_OCR_MAX_RESPONSE_BYTES`                                               | Per-page OCR request timeout (default 60 seconds) and maximum accepted response size (default 20 MiB)                                                                                                                                                     |
 | `EULE_MISTRAL_OCR_MAX_RETRIES`, `EULE_MISTRAL_OCR_RETRY_BASE_DELAY_SECONDS`, `EULE_MISTRAL_OCR_MAX_RETRY_DELAY_SECONDS` | Bounded retries for OCR timeouts, transport errors, 429 rate limits and 5xx responses (default 3 retries, 1s base exponential backoff capped at 30s); `Retry-After` is honored up to the cap                                                              |
 | `EULE_MISTRAL_OCR_MAX_PAGES`, `EULE_OCR_RENDER_DPI`, `EULE_FIGURE_CROP_DPI`                                             | Page limit before rendering for OCR (default 100), page render DPI for OCR requests (default 150) and crop DPI for stored figure images (default 150)                                                                                                     |
-| `EULE_EMBEDDING_SPACES`                                                                                                 | JSON registry of embedding spaces: name → `{provider, model, version?, dims, modalities}` ([ADR 0009](../adr/0009-embedding-spaces-and-hybrid-retrieval.md), [ADR 0010](../adr/0010-multimodal-figure-retrieval.md))                                      |
-| `EULE_EMBEDDING_API_URL`, `EULE_EMBEDDING_API_KEY`                                                                      | Endpoint base URL (requests go to `<URL>/embeddings`) and bearer key for the `openai_compatible` HTTP embedding provider; required when a configured space uses that provider, never logged                                                               |
+| `EULE_EMBEDDING_SPACES`                                                                                                 | JSON registry: name → `{provider, model, version?, dims, modalities}` ([ADR 0009](../adr/0009-embedding-spaces-and-hybrid-retrieval.md), [ADR 0010](../adr/0010-multimodal-figure-retrieval.md)); default `{}` disables vectors                           |
+| `EULE_EMBEDDING_API_URL`, `EULE_EMBEDDING_API_KEY`                                                                      | Endpoint base URL (requests go to `<URL>/embeddings`; baseline `https://api.mistral.ai/v1`) and bearer key for the `openai_compatible` HTTP embedding provider; required when a configured space uses that provider, never logged                         |
 | `EULE_BLOB_BACKEND`                                                                                                     | Blob storage backend: `s3` (stack-backed; default in `.env.example`) or `filesystem` (offline/tests; code default) ([ADR 0019](../adr/0019-s3-compatible-blob-storage.md))                                                                                |
 | `EULE_BLOB_S3_ENDPOINT_URL`, `EULE_BLOB_S3_BUCKET`                                                                      | S3-compatible endpoint URL (http/https, no path) and bucket name (3–63 lowercase letters, digits, dots or hyphens); required when `EULE_BLOB_BACKEND=s3`                                                                                                  |
 | `EULE_BLOB_S3_REGION`, `EULE_BLOB_S3_ACCESS_KEY`, `EULE_BLOB_S3_SECRET_KEY`                                             | S3 region (default `us-east-1`) and credentials; credentials are required for `s3` and never logged                                                                                                                                                       |
@@ -54,15 +54,36 @@ cp .env.example .env
 
 `EULE_EMBEDDING_SPACES` is a JSON object that declares named vector spaces. Each entry needs `provider`, `model`, `dims` and `modalities`; `version` is optional and defaults to `"1"`. Unknown fields are rejected. Space names must match `[a-z][a-z0-9_]*` (at most 32 characters) because they become property and index names (`emb_<space>`, `vec_<label>_<space>`); dimensions must be integers between 1 and 4096 and modalities a non-empty, duplicate-free subset of `["text", "image"]`.
 
+### First text baseline (Mistral Embed)
+
+The documented first baseline is Mistral Embed (`mistral-embed`, the API alias for `mistral-embed-2312` / model card 23.12; 1024 native dimensions, 8K-token context) through the text-only `openai_compatible` HTTP adapter. It is configuration only — no model is hardcoded — and the default `.env.example` still ships with the empty registry `EULE_EMBEDDING_SPACES={}`. To enable the baseline, set these lines in your untracked `.env` (copy-pasteable; replace the blank API key with your own secret):
+
+```bash
+EULE_EMBEDDING_API_URL=https://api.mistral.ai/v1
+EULE_EMBEDDING_API_KEY=
+EULE_EMBEDDING_SPACES={"text":{"provider":"openai_compatible","model":"mistral-embed","version":"1","dims":1024,"modalities":["text"]}}
+```
+
+The adapter POSTs to `<EULE_EMBEDDING_API_URL>/embeddings` with the configured space `model` and `Authorization: Bearer $EULE_EMBEDDING_API_KEY`. `dims` must equal the model's native output size (1024 for `mistral-embed`): the adapter does not send a `dimensions` parameter, and a provider returning a different vector length fails with a dimension error instead of being truncated. `version` is the Eule space revision recorded in `embedding_meta` as `openai_compatible/mistral-embed@1`; bump it to invalidate and re-embed existing vectors for the same space. `EULE_EMBEDDING_API_KEY` is separate from `EULE_MISTRAL_API_KEY` (the optional OCR-fallback key), though the same Mistral API key may be used for both. Other OpenAI-compatible `/embeddings` endpoints work by changing `EULE_EMBEDDING_API_URL` and the space `model`/`dims` to match the endpoint's model. Never commit `.env` or API keys.
+
+The equivalent pretty-printed registry per text space is:
+
 ```json
 {
     "text": {
         "provider": "openai_compatible",
-        "model": "<embedding-model>",
+        "model": "mistral-embed",
         "version": "1",
         "dims": 1024,
         "modalities": ["text"]
-    },
+    }
+}
+```
+
+An image-capable multimodal space is separate and optional; the provider name must name a registered adapter (currently only the text-only `openai_compatible` exists, so the image space remains unconfigured until #51):
+
+```json
+{
     "image": {
         "provider": "<image-provider>",
         "model": "<multimodal-model>",
@@ -75,7 +96,13 @@ cp .env.example .env
 
 The registry is validated at startup. Schema setup reads it and provisions one cosine vector index per covered `(label, space)` pair: `vec_paper_<space>`, `vec_chunk_<space>`, `vec_note_<space>` and `vec_figure_<space>` for text-only spaces (`Paper`, `Chunk`, `Note`, `Figure` caption+OCR), and `vec_figure_<space>` for an image-capable space (the `Figure` crop image; text queries map into the same space). Existing vector indexes with conflicting names, labels, properties, similarity or dimensions are rejected at startup before any DDL; dimensions are never altered in place. Nodes record the producing model in `embedding_meta` as a compact JSON map `{space: "provider/model@version"}` alongside `emb_<space>`.
 
-The first real adapter is `openai_compatible`: it POSTs text batches to `<EULE_EMBEDDING_API_URL>/embeddings` with the space's configured `model` and the `EULE_EMBEDDING_API_KEY` bearer token. It supports text only (the API has no image input or document/query task parameter), so configuring an `image` modality space with it fails clearly instead of pretending text-only support is multimodal. Without an image-capable provider/adapter, figures are indexed through caption and OCR text only (ADR 0010 graceful degradation). Provider selection, model, version and dimensions stay in configuration; no model is hardcoded.
+The first real adapter is `openai_compatible`: it POSTs text batches to `<EULE_EMBEDDING_API_URL>/embeddings` with the space's configured `model` and the `EULE_EMBEDDING_API_KEY` bearer token. It supports text only (the API has no image input or document/query task parameter; the task hint is accepted but not transmitted), so configuring an `image` modality space with it fails clearly instead of pretending text-only support is multimodal. Without an image-capable provider/adapter, figures are indexed through caption and OCR text only (ADR 0010 graceful degradation). Provider selection, model, version and dimensions stay in configuration; no model is hardcoded.
+
+### Empty registry behavior
+
+`EULE_EMBEDDING_SPACES={}` is valid and remains the default. Startup succeeds without `EULE_EMBEDDING_API_URL`/`EULE_EMBEDDING_API_KEY` and creates no vector indexes. Ingestion still parses, stores and embeds nothing; `mode=keyword` works normally, `mode=hybrid` degrades to keyword-only results, and `mode=semantic` runs no vector search and returns an empty `200` response (`total: 0`). No error is raised, so configure at least one space before relying on semantic ranking. The retrieval evaluation runner rejects `hybrid`/`semantic` runs with an empty registry instead of writing a meaningless baseline.
+
+### Changing spaces and backfill
 
 The `image` space is optional. Adding a space is additive: register a new name (e.g. `text_v2` with a new model or dimensions), restart so schema setup creates its separate indexes, then backfill its vectors. Existing `emb_<other>` properties and vectors are not changed. Changing models means switching queries to the new space, then dropping the old space and property later — never changing dimensions in place. Backfill is idempotent and only embeds nodes whose vector is missing or whose `embedding_meta` names a different producing model for the space:
 
@@ -84,7 +111,26 @@ cd backend
 uv run python -m app.search.backfill
 ```
 
-This enqueues the backfill job on the shared SQLite/Huey queue (at most one active backfill job at a time); run the worker to process it. Notes are also embedded best-effort after successful note writes, so a provider failure never rejects or rolls back the note and the backfill repairs the missing vector. Embedding calls are batched by the provider batch size and retried with bounded exponential backoff.
+This enqueues the backfill job on the shared SQLite/Huey queue (at most one active backfill job at a time; a second enqueue while it is active returns that job); run the worker to process it:
+
+```bash
+cd backend
+uv run huey_consumer app.workers.huey.huey -w 2
+```
+
+The worker logs `Embedding backfill space=text embedded=<n> skipped=<n>` per space. Running the backfill again after it finishes is safe: nodes whose vector and `embedding_meta` already match the configured space are skipped, so the second run embeds 0 nodes. Notes are also embedded best-effort after successful note writes, so a provider failure never rejects or rolls back the note and the backfill repairs the missing vector. Embedding calls are batched by the provider batch size and retried with bounded exponential backoff.
+
+### Baseline smoke check and known limits
+
+Run this manually with your own provider credentials and local Podman stack; there is no automated live-provider test and tests stay offline with the fake provider.
+
+1. Configure the text baseline in `.env` as above (never commit it). Start the stack with `podman compose --env-file .env -f infra/compose.yaml up -d --build` (API, worker, SPA and dependencies; GROBID is needed only for PDF parsing smoke runs; for the evaluation corpus, `neo4j rustfs rustfs-init` suffice). For host development, start only the dependency services and run API/worker on the host. Confirm startup creates the `vec_*_text` indexes with 1024 dimensions (`SHOW VECTOR INDEXES` in Neo4j Browser).
+2. Ingest a small known-good PDF through `POST /api/v1/papers/ingest` (`file=@paper.pdf`) or an identifier with an open-access PDF. Confirm the job reaches `succeeded`, the paper reaches `ready`, and the paper, its chunks and its figure captions/OCR text carry `emb_text` and `embedding_meta` containing `openai_compatible/mistral-embed@1`. Figure crops remain unembedded because no image space is configured, which is expected.
+3. Enqueue and run the backfill (`podman exec <api-container> python -m app.search.backfill` for the compose stack, or `uv run python -m app.search.backfill` on the host, with the worker running). Confirm it repairs any missing/stale vectors, then run it a second time and confirm the worker logs embedded `0` (idempotent).
+4. Query `GET /api/v1/search?q=<text>&mode=hybrid` (use `&debug=true` to inspect keyword and semantic sources), `mode=semantic` and `mode=keyword`; confirm hits return and semantic/hybrid use the vector indexes. Figures should be findable through caption/OCR text; purely visual figure queries will miss until an image space exists (#51).
+5. Record the baseline evaluation as described in [Retrieval evaluation](../development/retrieval-evaluation.md#running-the-evaluation) and commit the result file (`backend/evals/results/baseline.json`) with model/version metadata.
+
+Known limits: `openai_compatible` is text-only, sends no document/query task hint or `dimensions` parameter, and requires the configured `dims` to match the provider output exactly; the image/multimodal space is unconfigured until #51 (graceful degradation to caption/OCR text); embedding failures during search return the standard `502` error envelope rather than falling back to keyword search. The committed baseline result was recorded with the text space only; re-record it after adding an image space or changing chunking/model.
 
 ## LLM provider
 

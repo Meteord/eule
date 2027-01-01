@@ -35,8 +35,9 @@ repos:
           - --baseline
           - .secrets.baseline
           # pnpm integrity hashes are base64 and trip the entropy plugin.
+          # Evaluation result files contain the git revision (hex high entropy).
           - --exclude-files
-          - ^(docs|frontend)/pnpm-lock\.yaml$
+          - ^(docs|frontend)/pnpm-lock\.yaml$|^backend/evals/results/.*\.json$
 
   - repo: https://github.com/adrienverge/yamllint
     rev: v1.38.0
