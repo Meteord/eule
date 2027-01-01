@@ -7,6 +7,7 @@ from neo4j.exceptions import ConstraintError
 
 from app.graph.driver import Neo4jClient
 from app.graph.papers import (
+    AuthorRecord,
     InvalidManualFieldError,
     PaperConflictError,
     PapersRepository,
@@ -55,6 +56,46 @@ def test_upsert_creates_paper_with_uuid_and_automatic_metadata(
     assert paper.source == "identifier"
     assert paper.created_at == paper.updated_at
     assert repository.get(paper.id) == paper
+
+
+def test_get_and_list_return_authors_ordered_by_position_without_fan_out(
+    repository: PapersRepository, neo4j_client: Neo4jClient
+) -> None:
+    authored = repository.upsert(PaperUpsertInput(title="Authored", status="ready")).paper
+    empty = repository.upsert(PaperUpsertInput(title="Empty", status="ready")).paper
+    first_id = str(uuid.uuid4())
+    second_id = str(uuid.uuid4())
+    neo4j_client.execute_write(
+        "MATCH (p:Paper {id: $paper_id}) "
+        "CREATE (second:Author {id: $second_id, name: 'Grace Hopper'}) "
+        "CREATE (first:Author {id: $first_id, name: 'Ada Lovelace', "
+        "orcid: '0000-0002-1825-0097'}) "
+        "CREATE (second)-[:AUTHORED {position: 1}]->(p) "
+        "CREATE (first)-[:AUTHORED {position: 0}]->(p)",
+        {
+            "paper_id": authored.id,
+            "first_id": first_id,
+            "second_id": second_id,
+        },
+    )
+
+    expected = (
+        AuthorRecord(id=first_id, name="Ada Lovelace", orcid="0000-0002-1825-0097"),
+        AuthorRecord(id=second_id, name="Grace Hopper"),
+    )
+    fetched = repository.get(authored.id)
+    assert fetched is not None
+    assert fetched.authors == expected
+
+    listed = {item.id: item for item in repository.list(limit=100).items}
+    assert listed[authored.id].authors == expected
+    assert listed[empty.id].authors == ()
+
+    patched = repository.update_manual_metadata(authored.id, {"title": "Renamed"})
+    assert patched is not None
+    assert patched.title == "Renamed"
+    assert patched.authors == expected
+    assert repository.get("missing-id") is None
 
 
 @pytest.mark.parametrize(

@@ -32,12 +32,20 @@ from app.search.related import (
 router = APIRouter(tags=["papers"])
 
 
+class AuthorResponse(BaseModel):
+    id: str
+    name: str
+    orcid: str | None = None
+    openalex_id: str | None = None
+
+
 class PaperResponse(BaseModel):
     id: str
     title: str | None = None
     venue: str | None = None
     year: int | None = None
     abstract: str | None = None
+    authors: list[AuthorResponse] = Field(default_factory=list)
     manual_fields: list[EditableField] = Field(default_factory=list)
     doi: str | None = None
     arxiv_id: str | None = None
@@ -120,6 +128,15 @@ def _paper_response(
         venue=record.venue,
         year=record.year,
         abstract=record.abstract,
+        authors=[
+            AuthorResponse(
+                id=author.id,
+                name=author.name,
+                orcid=author.orcid,
+                openalex_id=author.openalex_id,
+            )
+            for author in record.authors
+        ],
         manual_fields=list(record.manual_fields),
         doi=record.doi,
         arxiv_id=record.arxiv_id,
