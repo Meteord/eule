@@ -1,4 +1,4 @@
-import type { PaperStatus, PapersParams, SearchParams } from "./types";
+import type { PageParams, PaperStatus, PapersParams, SearchParams } from "./types";
 
 export interface PapersListKeyParams {
     limit: number;
@@ -21,12 +21,22 @@ export function normalizePapersListParams(params: PapersParams | Partial<PapersL
 const papersAll = ["papers"] as const;
 const jobsAll = ["jobs"] as const;
 const categoriesAll = ["categories"] as const;
+const searchAll = ["search"] as const;
+const sectionsAll = ["sections"] as const;
+const figuresAll = ["figures"] as const;
+const contentImagesAll = ["content", "image"] as const;
 
 export const papersKeys = {
     all: papersAll,
     lists: () => [...papersAll, "list"] as const,
     list: (p: PapersParams | Partial<PapersListKeyParams> = {}) => [...papersAll, "list", normalizePapersListParams(p)] as const,
-    detail: (id: string) => [...papersAll, "detail", id] as const
+    detail: (id: string) => [...papersAll, "detail", id] as const,
+    outline: (id: string) => [...papersAll, "detail", id, "outline"] as const,
+    references: (id: string, page: PageParams) => [...papersAll, "detail", id, "references", page] as const,
+    citations: (id: string, page: PageParams) => [...papersAll, "detail", id, "citations", page] as const,
+    related: (id: string, page: PageParams) => [...papersAll, "detail", id, "related", page] as const,
+    notes: (id: string, page: PageParams) => [...papersAll, "detail", id, "notes", page] as const,
+    pdfHead: (id: string) => [...papersAll, "detail", id, "pdf-head"] as const
 };
 
 export const jobsKeys = {
@@ -37,9 +47,22 @@ export const jobsKeys = {
 export const queryKeys = {
     papers: papersKeys,
     jobs: jobsKeys,
-    search: (params: SearchParams) => ["search", params] as const,
+    searchAll,
+    search: (params: SearchParams) => [...searchAll, params] as const,
+    sections: {
+        all: sectionsAll,
+        detail: (id: string) => [...sectionsAll, "detail", id] as const
+    },
+    figures: {
+        all: figuresAll,
+        detail: (id: string) => [...figuresAll, "detail", id] as const
+    },
     categories: {
         all: categoriesAll,
         tree: () => [...categoriesAll, "tree"] as const
+    },
+    contentImages: {
+        all: contentImagesAll,
+        blob: (url: string) => [...contentImagesAll, url] as const
     }
 };

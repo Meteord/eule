@@ -5,6 +5,7 @@ export interface MockResponseOptions {
     statusText?: string;
     contentType?: string | null;
     jsonError?: unknown;
+    blob?: Blob;
 }
 
 const DEFAULT_STATUS_TEXT: Record<number, string> = {
@@ -34,12 +35,20 @@ export function mockResponse(body?: unknown, options: MockResponseOptions = {}):
         json.mockRejectedValue(new SyntaxError("Unexpected end of JSON input"));
     }
 
+    const blob = vi.fn();
+    if (options.blob !== undefined) {
+        blob.mockResolvedValue(options.blob);
+    } else {
+        blob.mockRejectedValue(new TypeError("blob is not available"));
+    }
+
     return {
         ok: status >= 200 && status < 300,
         status,
         statusText,
         headers: { get: (name: string) => headers[name.toLowerCase()] ?? null },
-        json
+        json,
+        blob
     } as unknown as Response;
 }
 

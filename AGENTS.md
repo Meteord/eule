@@ -21,9 +21,9 @@ backend/                 uv project: FastAPI app, worker, tests, evals
   evals/                 retrieval evaluation queries and runner (to be added)
 frontend/                pnpm project: Vue 3 + Vite + TypeScript SPA (Vuetify 3)
   src/api/               typed fetch client, types, query keys, resource hooks
-  src/pages/             route components (placeholders for now)
-  src/features/          domain components/composables (shell/)
-  src/components/        shared loading/error/empty states
+  src/pages/             route components (search, paper detail, ingest; categories placeholder)
+  src/features/          domain components/hooks/composables (shell, ingest, search, papers, content, categories)
+  src/components/        shared loading/error/empty states, PaperStatusChip
   src/composables/       notifications and mutation helpers
   src/router/            route records and history router
   tests/                 Vitest unit/component tests (fetch mocked)

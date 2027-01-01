@@ -18,7 +18,7 @@ describe("AppShell", () => {
         const labels = wrapper.findAll("a").map(link => link.text().trim());
         expect(labels).toEqual(expect.arrayContaining(["Eule", "Search", "Ingest", "Categories"]));
         expect(wrapper.text()).toContain("Search");
-        expect(wrapper.text()).toContain("Recent papers");
+        expect(wrapper.text()).toContain("Search papers, notes and figures");
 
         const clickNav = async (label: string) => {
             const link = wrapper.findAll("a").find(candidate => candidate.text().trim() === label);
@@ -37,6 +37,6 @@ describe("AppShell", () => {
 
         await clickNav("Search");
         await vi.waitFor(() => expect(router.currentRoute.value.name).toBe("search"));
-        expect(wrapper.text()).toContain("Recent papers");
+        expect(wrapper.text()).toContain("Search papers, notes and figures");
     });
 });

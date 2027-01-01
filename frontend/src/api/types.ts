@@ -32,12 +32,21 @@ export interface HealthResponse {
 export type EditableField = "title" | "venue" | "year" | "abstract";
 export type PaperStatus = "stub" | "queued" | "fetching" | "parsing" | "embedding" | "ready" | "failed";
 
+export interface PaperAuthor {
+    id: string;
+    name: string;
+    orcid: string | null;
+    openalex_id: string | null;
+}
+
 export interface Paper {
     id: string;
     title: string | null;
     venue: string | null;
     year: number | null;
     abstract: string | null;
+    /** Ordered authors; optional until the backend exposes them on paper responses. */
+    authors?: PaperAuthor[];
     manual_fields: EditableField[];
     doi: string | null;
     arxiv_id: string | null;
@@ -55,13 +64,6 @@ export interface Paper {
 }
 
 export type PaperListResponse = Paginated<Paper>;
-
-export type PaperUpdateRequest = {
-    title?: string | null;
-    venue?: string | null;
-    year?: number | null;
-    abstract?: string | null;
-};
 
 export type PapersParams = {
     limit?: number;
@@ -121,6 +123,157 @@ export interface UploadMetadata {
 }
 
 export type IngestInput = { mode: "upload"; file: File; metadata?: UploadMetadata } | { mode: "url"; value: string } | { mode: "identifier"; value: string };
+
+// --- Paper metadata, ratings and related papers ---
+
+export interface PaperUpdateRequest {
+    title?: string | null;
+    venue?: string | null;
+    year?: number | null;
+    abstract?: string | null;
+}
+
+export interface RatingRequest {
+    relevance: 1 | 2 | 3 | 4 | 5;
+}
+
+export interface RatingResponse {
+    relevance: number;
+    created_at: string;
+}
+
+export interface RelatedReason {
+    type: string;
+    description: string;
+    detail: string | null;
+}
+
+export interface RelatedPaper {
+    id: string;
+    title: string | null;
+    year: number | null;
+    venue: string | null;
+    score: number;
+    reasons: RelatedReason[];
+}
+
+export type RelatedPaperListResponse = Paginated<RelatedPaper>;
+
+export type PageParams = {
+    limit?: number;
+    offset?: number;
+};
+
+// --- Content ---
+
+export type CitationSource = "parsed" | "manual";
+
+export interface OutlineSection {
+    id: string;
+    title: string;
+    kind: SectionKind;
+    order: number;
+    chunk_count: number;
+}
+
+export interface FigureAnchor {
+    id: string;
+    label: string | null;
+    caption: string | null;
+    page: number | null;
+    bbox: number[] | null;
+    order: number;
+    image_url: string | null;
+}
+
+export interface PaperOutlineResponse {
+    paper_id: string;
+    title: string | null;
+    sections: OutlineSection[];
+    figures: FigureAnchor[];
+}
+
+export interface SectionChunk {
+    id: string;
+    order: number;
+    text: string;
+    token_count: number;
+    char_start: number;
+    char_end: number;
+}
+
+export interface SectionResponse {
+    id: string;
+    paper_id: string;
+    title: string;
+    kind: SectionKind;
+    order: number;
+    text: string;
+    chunks: SectionChunk[];
+}
+
+export interface FigureResponse {
+    id: string;
+    paper_id: string;
+    label: string | null;
+    caption: string | null;
+    ocr_text: string | null;
+    page: number | null;
+    bbox: number[] | null;
+    order: number;
+    image_url: string | null;
+}
+
+export interface CitationItem {
+    paper_id: string;
+    title: string | null;
+    venue: string | null;
+    year: number | null;
+    status: PaperStatus;
+    doi: string | null;
+    arxiv_id: string | null;
+    openalex_id: string | null;
+    source: CitationSource;
+    context: string | null;
+}
+
+export type CitationListResponse = Paginated<CitationItem>;
+
+// --- Notes (read-only in this slice) ---
+
+export type NoteKind = "note" | "claim" | "annotation" | "summary";
+export type ParentType = "paper" | "section" | "figure" | "note";
+export type NoteLinkType = "SUPPORTS" | "CONTRADICTS" | "REFINES" | "RELATED_TO";
+
+export interface NoteParent {
+    type: ParentType;
+    id: string;
+}
+
+export interface NoteLink {
+    type: NoteLinkType;
+    note_id: string;
+}
+
+export interface NoteResponse {
+    id: string;
+    kind: NoteKind;
+    title: string;
+    body: string;
+    parent: NoteParent;
+    citations: string[];
+    links: NoteLink[];
+    created_at: string;
+    updated_at: string;
+    detached_from_type: string | null;
+    detached_from_id: string | null;
+    detached_from_label: string | null;
+    detached_from_snapshot: string | null;
+    category_ids: string[];
+    rating: number | null;
+}
+
+export type NoteListResponse = Paginated<NoteResponse>;
 
 // --- Search ---
 

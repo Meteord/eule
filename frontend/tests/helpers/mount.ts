@@ -25,6 +25,8 @@ export interface MountOptions {
     queryClient?: QueryClient;
     initialRoute?: string;
     attachTo?: Element | string;
+    props?: Record<string, unknown>;
+    stubs?: Record<string, unknown>;
 }
 
 export async function mountWithPlugins(component: Component, options: MountOptions = {}): Promise<VueWrapper> {
@@ -40,8 +42,10 @@ export async function mountWithPlugins(component: Component, options: MountOptio
     await router.isReady();
     const wrapper = mount(component, {
         attachTo: options.attachTo,
+        props: options.props as Record<string, unknown> | undefined,
         global: {
-            plugins: [vuetify, router, queryPlugin]
+            plugins: [vuetify, router, queryPlugin],
+            stubs: options.stubs as Record<string, boolean | Component> | undefined
         }
     });
     return wrapper;
