@@ -20,6 +20,7 @@ SEARCH_TYPES: tuple[SearchType, ...] = ("paper", "note", "figure")
 
 DEFAULT_SEARCH_TOP_K = 10
 MAX_SEARCH_TOP_K = 100
+MAX_SEARCH_DEPTH = 500
 DEFAULT_RRF_K = 60
 DEFAULT_OVERFETCH_FACTOR = 4
 
@@ -92,6 +93,7 @@ class SearchRequest:
     mode: SearchMode = "hybrid"
     types: tuple[SearchType, ...] = SEARCH_TYPES
     top_k: int | None = None
+    offset: int = 0
     filters: SearchFilters = field(default_factory=SearchFilters)
     debug: bool = False
 
@@ -147,3 +149,4 @@ class SearchResult:
     top_k: int
     total: int
     hits: tuple[SearchHit, ...]
+    offset: int = 0

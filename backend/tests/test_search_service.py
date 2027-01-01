@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from app.search.models import SearchFilters, SearchRequest
+from app.search.models import MAX_SEARCH_DEPTH, SearchFilters, SearchRequest
 from app.search.provider import (
     EmbeddingProviders,
     EmbeddingTransientError,
@@ -239,6 +239,118 @@ def test_overfetch_only_when_filters_are_active() -> None:
     assert repository.calls
     assert all(call.limit == 3 and call.fetch_limit == 12 for call in repository.calls)
     assert all(call.filters == filters for call in repository.calls)
+
+    repository.calls.clear()
+    service.search(
+        SearchRequest(
+            query="attention",
+            mode="keyword",
+            top_k=3,
+            offset=2,
+            filters=filters,
+        )
+    )
+    assert repository.calls
+    assert all(call.limit == 5 and call.fetch_limit == 20 for call in repository.calls)
+    assert all(call.filters == filters for call in repository.calls)
+
+
+def test_pagination_uses_full_prefix_depth_and_preserves_source_ranks() -> None:
+    class LimitAwareSearchRepository(FakeSearchRepository):
+        def search_fulltext(self, **kwargs: Any) -> tuple[Any, ...]:
+            candidates = super().search_fulltext(**kwargs)
+            return candidates[: kwargs["limit"]]
+
+    notes = tuple(note_candidate(f"n{index}") for index in range(10))
+    repository = LimitAwareSearchRepository(fulltext_results={"Note": notes})
+    service, _ = _service(repository)
+
+    result = service.search(
+        SearchRequest(
+            query="attention",
+            mode="keyword",
+            types=("note",),
+            top_k=2,
+            offset=6,
+            debug=True,
+        )
+    )
+
+    assert [(call.label, call.limit, call.fetch_limit) for call in repository.calls] == [
+        ("Note", 8, 8)
+    ]
+    assert result.offset == 6
+    assert result.top_k == 2
+    assert result.total == 8
+    assert [hit.id for hit in result.hits] == ["n6", "n7"]
+    assert [entry.rank for hit in result.hits for entry in hit.debug] == [7, 8]
+
+    # The same retrieval depth gives a deterministic slice of the ranking.
+    full = service.search(
+        SearchRequest(
+            query="attention",
+            mode="keyword",
+            types=("note",),
+            top_k=8,
+            offset=0,
+            debug=True,
+        )
+    )
+    assert full.offset == 0
+    assert full.total == 8
+    assert full.hits[6:8] == result.hits
+
+
+def test_pagination_returns_empty_page_when_offset_is_past_total() -> None:
+    repository = FakeSearchRepository(
+        fulltext_results={"Note": (note_candidate("n1"), note_candidate("n2"))}
+    )
+    service, _ = _service(repository)
+
+    result = service.search(
+        SearchRequest(
+            query="attention",
+            mode="keyword",
+            types=("note",),
+            top_k=5,
+            offset=10,
+        )
+    )
+
+    assert result.offset == 10
+    assert result.total == 2
+    assert result.hits == ()
+    assert all(call.limit == 15 and call.fetch_limit == 15 for call in repository.calls)
+
+
+def test_pagination_depth_boundary_is_allowed_and_exceeding_it_is_rejected() -> None:
+    repository = _populated_repository()
+    service, _ = _service(repository)
+
+    boundary = service.search(
+        SearchRequest(
+            query="attention",
+            mode="keyword",
+            types=("note",),
+            top_k=10,
+            offset=MAX_SEARCH_DEPTH - 10,
+        )
+    )
+    assert boundary.offset == MAX_SEARCH_DEPTH - 10
+    assert all(
+        call.limit == MAX_SEARCH_DEPTH and call.fetch_limit == MAX_SEARCH_DEPTH
+        for call in repository.calls
+    )
+
+    with pytest.raises(ValueError, match="at most"):
+        service.search(
+            SearchRequest(query="q", mode="keyword", top_k=10, offset=MAX_SEARCH_DEPTH - 9)
+        )
+    with pytest.raises(ValueError, match="offset"):
+        service.search(SearchRequest(query="q", mode="keyword", offset=-1))
+    bad_offset: Any = True
+    with pytest.raises(ValueError, match="offset"):
+        service.search(SearchRequest(query="q", mode="keyword", offset=bad_offset))
 
 
 def test_query_embedding_failure_raises_without_keyword_fallback() -> None:

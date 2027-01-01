@@ -616,6 +616,32 @@ def test_types_filter_and_top_k(search_context: SearchApiContext) -> None:
     assert limited["total"] > 1
 
 
+def test_search_pagination_slices_deterministic_ranking(
+    search_context: SearchApiContext,
+) -> None:
+    context = search_context
+    full = _search(context, q="attention", mode="hybrid", top_k=50)
+    assert len(full["hits"]) >= 3
+    assert full["offset"] == 0
+
+    page = _search(context, q="attention", mode="hybrid", top_k=48, offset=2)
+    assert page["offset"] == 2
+    assert page["total"] == full["total"]
+    assert page["hits"] == full["hits"][2:]
+
+    empty = _search(context, q="attention", mode="hybrid", top_k=10, offset=100)
+    assert empty["offset"] == 100
+    assert empty["total"] == full["total"]
+    assert empty["hits"] == []
+
+    response = context.client.get(
+        "/api/v1/search",
+        params={"q": "attention", "mode": "hybrid", "top_k": 10, "offset": 491},
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
+
+
 def test_special_lucene_syntax_is_treated_as_search_text(
     search_context: SearchApiContext,
 ) -> None:

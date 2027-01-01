@@ -14,7 +14,8 @@ Search is the main way you use Eule. One endpoint searches papers, notes, figure
 | `q`            | the query text (treated as literal search text, never raw Lucene syntax)                                          |
 | `mode`         | `hybrid` (default), `keyword`, `semantic`                                                                         |
 | `types`        | subset of `paper`, `note`, `figure` (comma-separated or repeated; default all)                                    |
-| `top_k`        | number of fused hits to return (default `EULE_RETRIEVAL_TOP_K`, max 100)                                          |
+| `top_k`        | number of fused hits to return per page (default `EULE_RETRIEVAL_TOP_K`, max 100)                                 |
+| `offset`       | zero-based offset into the fused ranking (default 0); `offset + top_k` must be at most 500                        |
 | `category`     | category id, including all descendant categories                                                                  |
 | `year_from`    | minimum paper year (inclusive)                                                                                    |
 | `year_to`      | maximum paper year (inclusive)                                                                                    |
@@ -23,20 +24,34 @@ Search is the main way you use Eule. One endpoint searches papers, notes, figure
 | `section_kind` | restrict to a section kind: `abstract`, `introduction`, `methods`, `results`, `discussion`, `references`, `other` |
 | `debug`        | `true` returns the per-source ranks and scores used for tuning                                                    |
 
-The response is `{"query", "mode", "top_k", "total", "hits"}`. Each hit has a
-discriminated `type` (`paper`, `note`, `figure`), `id`, fused RRF `score`,
-`snippet`, typed `payload` (paper context, section/chunk context for chunk
-hits, note title/kind, or figure caption/image URL) and `debug` with each
-contributing source's rank, raw score and RRF contribution when `debug=true`.
-Embedding failures return the standard `502` error envelope instead of falling
-back to keyword search.
+The response is `{"query", "mode", "top_k", "offset", "total", "hits"}`. `top_k`
+is the requested page size, `offset` is echoed back, and `total` is the number
+of distinct fused hits in the retrieved depth window (`offset + top_k`
+candidates per source), not a corpus-wide count; it can grow when a request asks
+for a deeper window. Each hit has a discriminated `type` (`paper`, `note`,
+`figure`), `id`, fused RRF `score`, `snippet`, typed `payload` (paper context,
+section/chunk context for chunk hits, note title/kind, or figure caption/image
+URL) and `debug` with each contributing source's rank, raw score and RRF
+contribution when `debug=true`. Embedding failures return the standard `502`
+error envelope instead of falling back to keyword search.
+
+Pagination keeps existing `top_k`-only calls unchanged (`offset` defaults to
+0). For a request, every source returns its ranked prefix of length
+`offset + top_k`, so RRF ranks stay global 1-based source ranks (never rebased
+to the page), and the deterministic `(-score, type, id)` ordering is sliced
+`[offset, offset + top_k)`. The maximum retrieval depth is 500; larger
+`offset + top_k` values return `422`, and offsets past the end return `200`
+with an empty `hits` list. Empty pages and repeated requests are stable; because
+deeper prefixes can add RRF contributions to an already-returned hit, scores
+and ordering near a page boundary can shift when a later request uses a deeper
+window. Use filters to narrow results beyond the depth limit.
 
 The `/` page of the SPA offers the query input, mode, type and filter controls, and result cards for papers, notes and figures (with thumbnails).
 
 ## How a query runs
 
 1. The query is embedded once per applicable embedding space (for figures: the text space for captions and OCR text, and an image-capable multimodal space for figure crop vectors, if configured). Queries and documents use the provider task hint where the provider supports it.
-2. Full-text queries (Neo4j Lucene indexes) and vector queries (one per index, `top_k` each) run in parallel; filters are applied in the surrounding Cypher query.
+2. Full-text queries (Neo4j Lucene indexes) and vector queries (one per index, `offset + top_k` candidates each) run in parallel; filters are applied in the surrounding Cypher query (with over-fetching when filters are active).
 3. Candidate lists are fused with Reciprocal Rank Fusion (`score = Σ 1/(k + rank)`, `k = 60`) in the application layer. `keyword` and `semantic` modes are the same pipeline with one source disabled.
 4. Hits are hydrated and grouped: chunk hits collapse under their paper and section, keeping the best chunk and score. The typed results are `paper`, `note` and `figure`, each with snippet, score and context; figure hits carry an image and caption.
 
