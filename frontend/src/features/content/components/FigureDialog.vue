@@ -2,14 +2,25 @@
 import { computed } from "vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
+import type { CategoryTreeNode } from "@/api/types";
+import AnchorNotes from "@/features/notes/AnchorNotes.vue";
 import LazyContentImage from "./LazyContentImage.vue";
 import { useFigureQuery } from "../hooks";
 
-const props = defineProps<{ figureId: string | null }>();
+const props = withDefaults(
+    defineProps<{
+        figureId: string | null;
+        paperId?: string;
+        paperTitle?: string;
+        categories?: CategoryTreeNode[];
+    }>(),
+    { paperId: undefined, paperTitle: undefined, categories: () => [] }
+);
 const emit = defineEmits<{ close: [] }>();
 
 const open = computed(() => props.figureId !== null);
 const figureQuery = useFigureQuery(() => props.figureId);
+const anchorPaperId = computed(() => props.paperId ?? figureQuery.data.value?.paper_id ?? undefined);
 
 function onUpdateModelValue(value: boolean) {
     if (!value) emit("close");
@@ -46,6 +57,14 @@ function onUpdateModelValue(value: boolean) {
                         <summary class="text-body-2">OCR text</summary>
                         <p class="text-body-2 mt-2 mb-0" style="white-space: pre-wrap">{{ figureQuery.data.value.ocr_text }}</p>
                     </details>
+                    <AnchorNotes
+                        v-if="anchorPaperId && paperId"
+                        :parent="{ type: 'figure', id: figureQuery.data.value.id }"
+                        :label="`Figure: ${figureQuery.data.value.label || figureQuery.data.value.caption || figureQuery.data.value.id}`"
+                        :paper-id="anchorPaperId"
+                        :paper-title="paperTitle"
+                        :categories="categories"
+                    />
                 </template>
             </v-card-text>
             <v-card-actions>

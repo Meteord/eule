@@ -19,6 +19,7 @@ export function normalizePapersListParams(params: PapersParams | Partial<PapersL
 }
 
 const papersAll = ["papers"] as const;
+const notesAll = ["notes"] as const;
 const jobsAll = ["jobs"] as const;
 const categoriesAll = ["categories"] as const;
 const searchAll = ["search"] as const;
@@ -46,6 +47,12 @@ export const jobsKeys = {
 
 export const queryKeys = {
     papers: papersKeys,
+    notes: {
+        all: notesAll,
+        lists: () => [...notesAll, "list"] as const,
+        list: (parent: { type: string; id: string }) => [...notesAll, "list", parent.type, parent.id] as const,
+        detail: (id: string) => [...notesAll, "detail", id] as const
+    },
     jobs: jobsKeys,
     searchAll,
     search: (params: SearchParams) => [...searchAll, params] as const,
@@ -59,7 +66,8 @@ export const queryKeys = {
     },
     categories: {
         all: categoriesAll,
-        tree: () => [...categoriesAll, "tree"] as const
+        tree: () => [...categoriesAll, "tree"] as const,
+        categoryPapers: (categoryId: string) => [...categoriesAll, "papers", categoryId] as const
     },
     contentImages: {
         all: contentImagesAll,

@@ -50,7 +50,12 @@ export function usePaperUrlState() {
 
     function apply(patch: Partial<PaperUrlState>) {
         const next: PaperUrlState = { ...state.value, ...patch };
-        const query = serializePaperQuery(next);
+        const query: Record<string, string> = {};
+        for (const [key, value] of Object.entries(route.query)) {
+            if (key === "tab" || key === "section" || key === "figure") continue;
+            if (typeof value === "string") query[key] = value;
+        }
+        Object.assign(query, serializePaperQuery(next));
         return router.replace({ name: "paper-detail", params: { id: id.value }, query });
     }
 

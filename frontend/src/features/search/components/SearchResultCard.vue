@@ -36,6 +36,14 @@ function figureRoute(figureId: string, paperId: string): RouteLocationRaw {
 function contextRoute(paperId: string): RouteLocationRaw {
     return paperRoute(paperId, { tab: "notes" });
 }
+
+function noteRoute(): RouteLocationRaw {
+    if (props.hit.type !== "note") return { name: "search" };
+    if (props.hit.payload.paper) {
+        return paperRoute(props.hit.payload.paper.id, { note: props.hit.id });
+    }
+    return { name: "search", query: { note: props.hit.id } };
+}
 </script>
 
 <template>
@@ -55,7 +63,9 @@ function contextRoute(paperId: string): RouteLocationRaw {
                             <span v-else class="text-subtitle-1 font-weight-medium">{{ hit.payload.paper.title || "Untitled paper" }}</span>
                         </template>
                         <template v-else-if="hit.type === 'note'">
-                            <span class="text-subtitle-1 font-weight-medium">{{ hit.payload.title || "Untitled note" }}</span>
+                            <router-link :to="noteRoute()" class="text-subtitle-1 font-weight-medium text-decoration-none">
+                                {{ hit.payload.title || "Untitled note" }}
+                            </router-link>
                             <v-chip v-if="hit.payload.kind" size="x-small" variant="outlined">{{ hit.payload.kind }}</v-chip>
                         </template>
                         <template v-else>

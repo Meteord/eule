@@ -55,7 +55,7 @@ const metaLine = computed(() => {
             <p v-if="metaLine" class="text-body-2 text-medium-emphasis mt-1 mb-0">{{ metaLine }}</p>
 
             <PaperIdentifiers :paper="paper" />
-            <CategoryChips :category-ids="paper.category_ids" :categories="categories" />
+            <CategoryChips :category-ids="paper.category_ids" :categories="categories" :target="{ type: 'paper', id: paper.id }" />
 
             <v-alert v-if="paper.ingest_error" type="error" variant="tonal" density="compact" class="mt-3"> Ingestion error: {{ paper.ingest_error }} </v-alert>
 
