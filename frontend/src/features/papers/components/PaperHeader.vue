@@ -18,7 +18,10 @@ const props = withDefaults(
 const emit = defineEmits<{
     rate: [value: 1 | 2 | 3 | 4 | 5];
     edit: [];
+    ingest: [];
 }>();
+
+const ingestLabel = computed(() => (props.paper.status === "failed" ? "Change source" : "Ingest this paper"));
 
 const statusColor = computed(() => {
     switch (props.paper.status) {
@@ -66,6 +69,15 @@ const metaLine = computed(() => {
             </div>
 
             <div class="d-flex flex-wrap align-center ga-3 mt-4">
+                <v-btn
+                    v-if="paper.status === 'stub' || paper.status === 'failed'"
+                    color="primary"
+                    prepend-icon="mdi-tray-arrow-down"
+                    data-testid="ingest-paper-action"
+                    @click="emit('ingest')"
+                >
+                    {{ ingestLabel }}
+                </v-btn>
                 <PaperRatingControl :rating="paper.rating" :pending="ratingPending" @set="value => emit('rate', value)" />
                 <v-btn variant="outlined" prepend-icon="mdi-pencil" data-testid="edit-metadata" @click="emit('edit')">Edit metadata</v-btn>
                 <PaperPdfButton :paper-id="paper.id" :has-pdf="paper.has_pdf" />

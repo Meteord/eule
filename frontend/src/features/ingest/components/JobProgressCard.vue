@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { useJob } from "@/api/jobs";
 import type { JobStage } from "@/api/types";
-import { formatTimestamp, isActiveJobState, isTerminalJobState, jobStateColor } from "../validation";
+import { formatTimestamp, isActiveJobState, isIdentityMismatchMessage, isTerminalJobState, jobStateColor } from "../validation";
 import { useIngestJobs } from "../useIngestJobs";
 
 const props = defineProps<{
@@ -31,6 +31,8 @@ const state = computed(() => job.value?.state ?? null);
 const isTerminal = computed(() => Boolean(state.value && isTerminalJobState(state.value)));
 const canDismiss = computed(() => isTerminal.value || Boolean(tracked.value?.missing) || isError.value);
 const lastErrorType = computed(() => (state.value === "retrying" ? "warning" : "error"));
+const identityMismatch = computed(() => isIdentityMismatchMessage(job.value?.last_error));
+const lastErrorTitle = computed(() => (identityMismatch.value ? "Identity mismatch" : "Last error"));
 
 function dismiss() {
     registry.dismiss(props.paperId);
@@ -90,8 +92,9 @@ function dismiss() {
                     Next attempt at: {{ formatTimestamp(job.next_attempt_at) }}
                 </div>
 
-                <v-alert v-if="job.last_error" :type="lastErrorType" variant="tonal" density="compact" class="mt-2" title="Last error" data-job-error>
+                <v-alert v-if="job.last_error" :type="lastErrorType" variant="tonal" density="compact" class="mt-2" :title="lastErrorTitle" data-job-error>
                     {{ job.last_error }}
+                    <div v-if="identityMismatch" class="text-body-2 mt-1">The paper was left unchanged.</div>
                 </v-alert>
             </template>
 

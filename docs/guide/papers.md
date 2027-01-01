@@ -35,6 +35,8 @@ A stub or failed paper can be upgraded in place with a targeted request to `POST
 
 Generic intake (`POST /api/v1/papers/ingest`) reports in its response whether it `created` a paper or `continued` an existing one; exact identifier matches remain its only automatic path to an existing paper. See [Architecture §3 and §4](../architecture.md) and [ADR 0004](../adr/0004-graph-data-model.md), [ADR 0016](../adr/0016-reingest-preservation-and-stub-merge.md).
 
+In the SPA, a stub's detail page offers **Ingest this paper** and a failed paper offers **Change source**. Both open the shared source dialog, which shows the target paper and its identifiers, offers PDF upload, URL and identifier sources, prefills an existing identifier without submitting it, and states that notes, categories, ratings and citations stay attached. The dialog surfaces inline validation errors, identifier conflicts with links to the owning paper, identity mismatches, active-job conflicts and ordinary ingestion failures. Progress is shown on the page until ingestion reaches a terminal state, then the upgraded content renders in place without changing the paper ID.
+
 ## Status lifecycle
 
 A paper's `status` reflects the furthest ingestion stage reached:
