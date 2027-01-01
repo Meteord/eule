@@ -1,0 +1,5964 @@
+{
+  "schema_version": 1,
+  "config": {
+    "runner_schema_version": 1,
+    "timestamp": "2027-01-01T14:15:49+00:00",
+    "git_revision": "1b479c38888ab6200f0485c2f4a5e111d1817426",
+    "git_dirty": false,
+    "spaces": [
+      {
+        "name": "text",
+        "provider": "openai_compatible",
+        "model": "mistral-embed",
+        "version": "1",
+        "dims": 1024,
+        "modalities": [
+          "text"
+        ],
+        "embedding_meta": "openai_compatible/mistral-embed@1"
+      }
+    ],
+    "chunking": {
+      "target_tokens": 500,
+      "overlap_tokens": 75
+    },
+    "retrieval": {
+      "rrf_k": 60,
+      "overfetch_factor": 4,
+      "default_top_k": 10
+    },
+    "evaluation": {
+      "top_k": 10,
+      "recall_k": 10,
+      "ndcg_k": 10,
+      "modes": [
+        "hybrid",
+        "keyword",
+        "semantic"
+      ]
+    },
+    "corpus": {
+      "name": "eule-retrieval-corpus-v1",
+      "version": "1",
+      "queries_version": "1",
+      "papers": 4,
+      "queries": 39
+    }
+  },
+  "summary": {
+    "hybrid": {
+      "overall": {
+        "queries": 39,
+        "recall_at_k": 1.0,
+        "mrr": 0.967949,
+        "ndcg_at_10": 0.972748
+      },
+      "by_result_type": {
+        "paper": {
+          "queries": 20,
+          "recall_at_k": 1.0,
+          "mrr": 0.975,
+          "ndcg_at_10": 0.979338
+        },
+        "note": {
+          "queries": 10,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 0.991972
+        },
+        "figure": {
+          "queries": 9,
+          "recall_at_k": 1.0,
+          "mrr": 0.916667,
+          "ndcg_at_10": 0.936742
+        }
+      }
+    },
+    "keyword": {
+      "overall": {
+        "queries": 39,
+        "recall_at_k": 0.974359,
+        "mrr": 0.948718,
+        "ndcg_at_10": 0.950997
+      },
+      "by_result_type": {
+        "paper": {
+          "queries": 20,
+          "recall_at_k": 1.0,
+          "mrr": 0.95,
+          "ndcg_at_10": 0.958459
+        },
+        "note": {
+          "queries": 10,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 0.991972
+        },
+        "figure": {
+          "queries": 9,
+          "recall_at_k": 0.888889,
+          "mrr": 0.888889,
+          "ndcg_at_10": 0.888889
+        }
+      }
+    },
+    "semantic": {
+      "overall": {
+        "queries": 39,
+        "recall_at_k": 0.974359,
+        "mrr": 0.931624,
+        "ndcg_at_10": 0.940553
+      },
+      "by_result_type": {
+        "paper": {
+          "queries": 20,
+          "recall_at_k": 0.95,
+          "mrr": 0.9,
+          "ndcg_at_10": 0.913093
+        },
+        "note": {
+          "queries": 10,
+          "recall_at_k": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 0.991972
+        },
+        "figure": {
+          "queries": 9,
+          "recall_at_k": 1.0,
+          "mrr": 0.925926,
+          "ndcg_at_10": 0.944444
+        }
+      }
+    }
+  },
+  "evaluations": [
+    {
+      "query_id": "passage-transformer-scaling",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "scale dot products by the square root of the key dimension before applying softmax",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.063622,
+          "section": "scaled-dot-product-attention",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.063244,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.062433,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.060214,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.031514,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.031319,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.030769,
+          "section": "8209c413-6811-40bf-811c-768156d83f25",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.029418,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-transformer-scaling",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "scale dot products by the square root of the key dimension before applying softmax",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 0.5,
+        "ndcg_at_10": 0.63093
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.031746,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.031099,
+          "section": "scaled-dot-product-attention",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.030777,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.030769,
+          "section": "8209c413-6811-40bf-811c-768156d83f25",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.029911,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.016393,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-transformer-scaling",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "scale dot products by the square root of the key dimension before applying softmax",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 0.5,
+        "ndcg_at_10": 0.63093
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032522,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.032522,
+          "section": "scaled-dot-product-attention",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.031498,
+          "section": "results",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.029437,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-transformer-encoder-layers",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "encoder stack of six identical layers with multi-head self-attention and position-wise feed-forward network",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065574,
+          "section": "model-architecture",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.062794,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.046204,
+          "section": "introduction",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.044343,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.029911,
+          "section": "19f01f02-8011-47ec-8b55-72e28cfde099",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.029877,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.029877,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.029857,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-transformer-encoder-layers",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "encoder stack of six identical layers with multi-head self-attention and position-wise feed-forward network",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "model-architecture",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.031514,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.030579,
+          "section": "introduction",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.029911,
+          "section": "19f01f02-8011-47ec-8b55-72e28cfde099",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "fb96443b-4448-4519-b5c8-8fd778077a78"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-transformer-encoder-layers",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "encoder stack of six identical layers with multi-head self-attention and position-wise feed-forward network",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "model-architecture",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.031281,
+          "section": "bert-input-representation",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.029877,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-transformer-results-bleu",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "28.4 BLEU English to German WMT 2014 state of the art",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065574,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.063268,
+          "section": "results",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.046898,
+          "section": "7f96f6aa-72c6-43fc-81c3-b422090687cc",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.044403,
+          "section": "retrieval-results",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.031498,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.031054,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.030118,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "f2bd42e8-1489-4576-aa6f-c15bc9db6228"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-transformer-results-bleu",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "28.4 BLEU English to German WMT 2014 state of the art",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.031754,
+          "section": "results",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.031025,
+          "section": "7f96f6aa-72c6-43fc-81c3-b422090687cc",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "f2bd42e8-1489-4576-aa6f-c15bc9db6228"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "dense-passage-retrieval"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-transformer-results-bleu",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "28.4 BLEU English to German WMT 2014 state of the art",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.031514,
+          "section": "results",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.029911,
+          "section": "retrieval-results",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": "a88bd41d-455a-4610-8dd9-a5197f8fc6d7",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-bert-mlm",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "masked language model randomly masks 15 percent of WordPiece tokens",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065574,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.045784,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.045517,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.04457,
+          "section": "retrieval-results",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.031754,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.031281,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.031258,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.03009,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.030077,
+          "section": "e8817bdb-d94f-4e4f-82ee-4f87bb7dc636",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.029631,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-bert-mlm",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "masked language model randomly masks 15 percent of WordPiece tokens",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.031025,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.030077,
+          "section": "e8817bdb-d94f-4e4f-82ee-4f87bb7dc636",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.029418,
+          "section": "training",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "attention-is-all-you-need"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-bert-mlm",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "masked language model randomly masks 15 percent of WordPiece tokens",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.031498,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": "retrieval-results",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "colbert"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-bert-finetuning",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "fine-tuning swaps inputs and outputs and fine-tunes all parameters end to end",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.063323,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.047371,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.046927,
+          "section": "8209c413-6811-40bf-811c-768156d83f25",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.031514,
+          "section": "introduction",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.030777,
+          "section": null,
+          "ref": "fb96443b-4448-4519-b5c8-8fd778077a78"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "f2bd42e8-1489-4576-aa6f-c15bc9db6228"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-bert-finetuning",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "fine-tuning swaps inputs and outputs and fine-tunes all parameters end to end",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.031778,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.031514,
+          "section": "introduction",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.030798,
+          "section": "e8817bdb-d94f-4e4f-82ee-4f87bb7dc636",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.016393,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "f2bd42e8-1489-4576-aa6f-c15bc9db6228"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "fb96443b-4448-4519-b5c8-8fd778077a78"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "f6262587-dde4-4e35-9dea-008cf0e8a72e"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "dense-passage-retrieval"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-bert-finetuning",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "fine-tuning swaps inputs and outputs and fine-tunes all parameters end to end",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.031545,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.031514,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.016393,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": "8209c413-6811-40bf-811c-768156d83f25",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "fb96443b-4448-4519-b5c8-8fd778077a78"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-dpr-inner-product",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "inner product similarity between question and passage vectors decomposable search",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065574,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.063268,
+          "section": "evaluation",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.059968,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.059502,
+          "section": "scaled-dot-product-attention",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.03031,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "fb96443b-4448-4519-b5c8-8fd778077a78"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "f6262587-dde4-4e35-9dea-008cf0e8a72e"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-dpr-inner-product",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "inner product similarity between question and passage vectors decomposable search",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.031754,
+          "section": "evaluation",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.029851,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.029412,
+          "section": "scaled-dot-product-attention",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "fb96443b-4448-4519-b5c8-8fd778077a78"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "f6262587-dde4-4e35-9dea-008cf0e8a72e"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-dpr-inner-product",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "inner product similarity between question and passage vectors decomposable search",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.031514,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.030118,
+          "section": "results",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.03009,
+          "section": "scaled-dot-product-attention",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-dpr-inbatch",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "reuse negative examples already in the batch to train the encoders",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 0.5,
+        "ndcg_at_10": 0.63093
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.063065,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.062905,
+          "section": "training",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.060695,
+          "section": "introduction",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.044796,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.031099,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "f2bd42e8-1489-4576-aa6f-c15bc9db6228"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "57d6d99a-6111-444b-901e-977581290662"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "8d5510c5-6faf-4a0b-a2d4-8632632c68a8"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-dpr-inbatch",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "reuse negative examples already in the batch to train the encoders",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.030886,
+          "section": "training",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.030798,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.030536,
+          "section": "introduction",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.029412,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.016393,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "f2bd42e8-1489-4576-aa6f-c15bc9db6228"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "57d6d99a-6111-444b-901e-977581290662"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "8d5510c5-6faf-4a0b-a2d4-8632632c68a8"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": "a88bd41d-455a-4610-8dd9-a5197f8fc6d7",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-dpr-inbatch",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "reuse negative examples already in the batch to train the encoders",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 0.5,
+        "ndcg_at_10": 0.63093
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032266,
+          "section": "results",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.032018,
+          "section": "training",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.030159,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "fb96443b-4448-4519-b5c8-8fd778077a78"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-colbert-maxsim",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "sum of maximum cosine similarity operators between query and document embeddings",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065574,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.063012,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.060894,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.05998,
+          "section": "scaled-dot-product-attention",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.030798,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.030579,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.029418,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "fb96443b-4448-4519-b5c8-8fd778077a78"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-colbert-maxsim",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "sum of maximum cosine similarity operators between query and document embeddings",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.03101,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.030777,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.02967,
+          "section": "scaled-dot-product-attention",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "fb96443b-4448-4519-b5c8-8fd778077a78"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "f6262587-dde4-4e35-9dea-008cf0e8a72e"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-colbert-maxsim",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "sum of maximum cosine similarity operators between query and document embeddings",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.032002,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.03031,
+          "section": "scaled-dot-product-attention",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.030118,
+          "section": "results",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-colbert-indexing",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "documents encoded offline once and query encoded at run time",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065309,
+          "section": "introduction",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.063357,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.060889,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.058896,
+          "section": "e8817bdb-d94f-4e4f-82ee-4f87bb7dc636",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.046409,
+          "section": "multi-head-attention",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.03101,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "fb96443b-4448-4519-b5c8-8fd778077a78"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "f6262587-dde4-4e35-9dea-008cf0e8a72e"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "8d5510c5-6faf-4a0b-a2d4-8632632c68a8"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-colbert-indexing",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "documents encoded offline once and query encoded at run time",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "introduction",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.031025,
+          "section": "multi-head-attention",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.030835,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.03031,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.029911,
+          "section": "e8817bdb-d94f-4e4f-82ee-4f87bb7dc636",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "fb96443b-4448-4519-b5c8-8fd778077a78"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "f6262587-dde4-4e35-9dea-008cf0e8a72e"
+        }
+      ]
+    },
+    {
+      "query_id": "passage-colbert-indexing",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "passage",
+      "requires_visual": false,
+      "query": "documents encoded offline once and query encoded at run time",
+      "metrics": {
+        "recall_at_k": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_10": 0.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032522,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.032522,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.030579,
+          "section": "results",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.028986,
+          "section": "e8817bdb-d94f-4e4f-82ee-4f87bb7dc636",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "8d5510c5-6faf-4a0b-a2d4-8632632c68a8"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        }
+      ]
+    },
+    {
+      "query_id": "paper-transformer",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "paper",
+      "requires_visual": false,
+      "query": "Transformer sequence transduction architecture based solely on attention mechanisms",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065574,
+          "section": "introduction",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.062523,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.031754,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.029911,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        }
+      ]
+    },
+    {
+      "query_id": "paper-transformer",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "paper",
+      "requires_visual": false,
+      "query": "Transformer sequence transduction architecture based solely on attention mechanisms",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "introduction",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.031754,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.031746,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.029911,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        }
+      ]
+    },
+    {
+      "query_id": "paper-transformer",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "paper",
+      "requires_visual": false,
+      "query": "Transformer sequence transduction architecture based solely on attention mechanisms",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "introduction",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.030777,
+          "section": "introduction",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "f2bd42e8-1489-4576-aa6f-c15bc9db6228"
+        }
+      ]
+    },
+    {
+      "query_id": "paper-bert",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "paper",
+      "requires_visual": false,
+      "query": "deep bidirectional transformer pretraining for language understanding",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065574,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.061817,
+          "section": "introduction",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.046927,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.045256,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.03101,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.030579,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.030366,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.030077,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.029857,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.028778,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        }
+      ]
+    },
+    {
+      "query_id": "paper-bert",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "paper",
+      "requires_visual": false,
+      "query": "deep bidirectional transformer pretraining for language understanding",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.032002,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.030536,
+          "section": "introduction",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        }
+      ]
+    },
+    {
+      "query_id": "paper-bert",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "paper",
+      "requires_visual": false,
+      "query": "deep bidirectional transformer pretraining for language understanding",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "introduction",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.031281,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.03009,
+          "section": "retrieval-results",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        }
+      ]
+    },
+    {
+      "query_id": "paper-dense-retrieval",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "paper",
+      "requires_visual": false,
+      "query": "dense retrieval for open-domain question answering",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 0.955831
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065574,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.060925,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.046642,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.044651,
+          "section": "c8e19595-94bd-400d-86d8-68a4c60ecfd7",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.031281,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.029211,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "251d5012-7b3c-4d5e-ae67-089eac7daba7"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        }
+      ]
+    },
+    {
+      "query_id": "paper-dense-retrieval",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "paper",
+      "requires_visual": false,
+      "query": "dense retrieval for open-domain question answering",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 0.907322
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.031514,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.030366,
+          "section": "c8e19595-94bd-400d-86d8-68a4c60ecfd7",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "251d5012-7b3c-4d5e-ae67-089eac7daba7"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "608f65c5-00f0-420a-921d-758893e2bd11"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "8d5510c5-6faf-4a0b-a2d4-8632632c68a8"
+        }
+      ]
+    },
+    {
+      "query_id": "paper-dense-retrieval",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "paper",
+      "requires_visual": false,
+      "query": "dense retrieval for open-domain question answering",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.031258,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.029412,
+          "section": "results",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "2dd83c39-df2a-4b97-bd74-1d8fbd041eee"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "f2bd42e8-1489-4576-aa6f-c15bc9db6228"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": "e8817bdb-d94f-4e4f-82ee-4f87bb7dc636",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        }
+      ]
+    },
+    {
+      "query_id": "note-multihead-subspaces",
+      "mode": "hybrid",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "different representation subspaces at different positions",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.032787,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-attention-architecture-figure"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-colbert-late-interaction"
+        }
+      ]
+    },
+    {
+      "query_id": "note-multihead-subspaces",
+      "mode": "keyword",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "different representation subspaces at different positions",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-attention-multihead"
+        }
+      ]
+    },
+    {
+      "query_id": "note-multihead-subspaces",
+      "mode": "semantic",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "different representation subspaces at different positions",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-attention-architecture-figure"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-colbert-late-interaction"
+        }
+      ]
+    },
+    {
+      "query_id": "note-scaled-dot-products",
+      "mode": "hybrid",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "softmax saturation tiny gradients key dimension",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.032787,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-attention-architecture-figure"
+        }
+      ]
+    },
+    {
+      "query_id": "note-scaled-dot-products",
+      "mode": "keyword",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "softmax saturation tiny gradients key dimension",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-attention-scaling"
+        }
+      ]
+    },
+    {
+      "query_id": "note-scaled-dot-products",
+      "mode": "semantic",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "softmax saturation tiny gradients key dimension",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-attention-architecture-figure"
+        }
+      ]
+    },
+    {
+      "query_id": "note-bert-bidirectional",
+      "mode": "hybrid",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "fuse left and right context in every layer",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.032787,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.032258,
+          "ref": "note-attention-architecture-figure"
+        },
+        {
+          "type": "note",
+          "score": 0.031258,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.03101,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.030798,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.030777,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-attention-scaling"
+        }
+      ]
+    },
+    {
+      "query_id": "note-bert-bidirectional",
+      "mode": "keyword",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "fuse left and right context in every layer",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-attention-architecture-figure"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-colbert-late-interaction"
+        }
+      ]
+    },
+    {
+      "query_id": "note-bert-bidirectional",
+      "mode": "semantic",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "fuse left and right context in every layer",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-attention-architecture-figure"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-dpr-inbatch-negatives"
+        }
+      ]
+    },
+    {
+      "query_id": "note-inbatch-negatives",
+      "mode": "hybrid",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "in-batch negatives efficient training no extra memory",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.032787,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.031754,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.031025,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-attention-architecture-figure"
+        }
+      ]
+    },
+    {
+      "query_id": "note-inbatch-negatives",
+      "mode": "keyword",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "in-batch negatives efficient training no extra memory",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-attention-multihead"
+        }
+      ]
+    },
+    {
+      "query_id": "note-inbatch-negatives",
+      "mode": "semantic",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "in-batch negatives efficient training no extra memory",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-attention-architecture-figure"
+        }
+      ]
+    },
+    {
+      "query_id": "note-colbert-late-interaction",
+      "mode": "hybrid",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "MaxSim late interaction enables offline indexing",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.032787,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-attention-architecture-figure"
+        }
+      ]
+    },
+    {
+      "query_id": "note-colbert-late-interaction",
+      "mode": "keyword",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "MaxSim late interaction enables offline indexing",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-colbert-late-interaction"
+        }
+      ]
+    },
+    {
+      "query_id": "note-colbert-late-interaction",
+      "mode": "semantic",
+      "result_type": "note",
+      "category": "note",
+      "requires_visual": false,
+      "query": "MaxSim late interaction enables offline indexing",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-attention-architecture-figure"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-caption-transformer-architecture",
+      "mode": "hybrid",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "query": "Transformer model architecture diagram",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.032787,
+          "ref": "transformer-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.032258,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "dpr-topk-accuracy"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-caption-transformer-architecture",
+      "mode": "keyword",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "query": "Transformer model architecture diagram",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "transformer-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "colbert-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-caption-transformer-architecture",
+      "mode": "semantic",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "query": "Transformer model architecture diagram",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "transformer-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "dpr-topk-accuracy"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-caption-transformer-attention",
+      "mode": "hybrid",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "query": "multi-head attention consists of several attention layers running in parallel",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.032787,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.032002,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.032002,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "transformer-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-caption-transformer-attention",
+      "mode": "keyword",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "query": "multi-head attention consists of several attention layers running in parallel",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "colbert-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-caption-transformer-attention",
+      "mode": "semantic",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "query": "multi-head attention consists of several attention layers running in parallel",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "transformer-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-caption-dpr-accuracy",
+      "mode": "hybrid",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "query": "retriever top-k accuracy with different numbers of training examples",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.032787,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.032258,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.031746,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "transformer-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-caption-dpr-accuracy",
+      "mode": "keyword",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "query": "retriever top-k accuracy with different numbers of training examples",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "transformer-attention"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-caption-dpr-accuracy",
+      "mode": "semantic",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "query": "retriever top-k accuracy with different numbers of training examples",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "transformer-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-caption-colbert-architecture",
+      "mode": "hybrid",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "query": "general architecture of ColBERT given a query and document",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.032787,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.031754,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.031754,
+          "ref": "transformer-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.031746,
+          "ref": "transformer-attention"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-caption-colbert-architecture",
+      "mode": "keyword",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "query": "general architecture of ColBERT given a query and document",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "transformer-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "dpr-topk-accuracy"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-caption-colbert-architecture",
+      "mode": "semantic",
+      "result_type": "figure",
+      "category": "figure_caption",
+      "requires_visual": false,
+      "query": "general architecture of ColBERT given a query and document",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "transformer-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-visual-transformer-architecture",
+      "mode": "hybrid",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "query": "two column encoder and decoder blocks connected by arrows with add and norm layers and feed forward boxes",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 0.25,
+        "ndcg_at_10": 0.430677
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.032787,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.032258,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.031498,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "transformer-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-visual-transformer-architecture",
+      "mode": "keyword",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "query": "two column encoder and decoder blocks connected by arrows with add and norm layers and feed forward boxes",
+      "metrics": {
+        "recall_at_k": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_10": 0.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "dpr-topk-accuracy"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-visual-transformer-architecture",
+      "mode": "semantic",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "query": "two column encoder and decoder blocks connected by arrows with add and norm layers and feed forward boxes",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 0.333333,
+        "ndcg_at_10": 0.5
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "transformer-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "dpr-topk-accuracy"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-visual-transformer-attention",
+      "mode": "hybrid",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "query": "three linear projections of V K Q feeding stacked purple scaled dot-product attention boxes and a concat layer",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.032787,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.032258,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.031746,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "transformer-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-visual-transformer-attention",
+      "mode": "keyword",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "query": "three linear projections of V K Q feeding stacked purple scaled dot-product attention boxes and a concat layer",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "dpr-topk-accuracy"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-visual-transformer-attention",
+      "mode": "semantic",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "query": "three linear projections of V K Q feeding stacked purple scaled dot-product attention boxes and a concat layer",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "transformer-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-visual-dpr-chart",
+      "mode": "hybrid",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "query": "line chart plotting top k accuracy against number of retrieved passages with colored curves for BM25 and training sizes",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.032787,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.032258,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.031746,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "transformer-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-visual-dpr-chart",
+      "mode": "keyword",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "query": "line chart plotting top k accuracy against number of retrieved passages with colored curves for BM25 and training sizes",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "transformer-attention"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-visual-dpr-chart",
+      "mode": "semantic",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "query": "line chart plotting top k accuracy against number of retrieved passages with colored curves for BM25 and training sizes",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "transformer-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-visual-colbert",
+      "mode": "hybrid",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "query": "blue document encoder and green query encoder tokens connected to MaxSim operators and a score square",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.032787,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.032002,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "transformer-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-visual-colbert",
+      "mode": "keyword",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "query": "blue document encoder and green query encoder tokens connected to MaxSim operators and a score square",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "transformer-attention"
+        }
+      ]
+    },
+    {
+      "query_id": "figure-visual-colbert",
+      "mode": "semantic",
+      "result_type": "figure",
+      "category": "figure_visual",
+      "requires_visual": true,
+      "query": "blue document encoder and green query encoder tokens connected to MaxSim operators and a score square",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "colbert-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "dpr-topk-accuracy"
+        },
+        {
+          "type": "figure",
+          "score": 0.015873,
+          "ref": "transformer-attention"
+        },
+        {
+          "type": "figure",
+          "score": 0.015625,
+          "ref": "transformer-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-year-2020",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "dense passage retrieval question answering",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065574,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.063027,
+          "section": "evaluation",
+          "ref": "colbert"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-year-2020",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "dense passage retrieval question answering",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.031514,
+          "section": "evaluation",
+          "ref": "colbert"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-year-2020",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "dense passage retrieval question answering",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.031514,
+          "section": "evaluation",
+          "ref": "colbert"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-author-devlin",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "bidirectional transformer language representation",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065574,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-author-devlin",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "bidirectional transformer language representation",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-author-devlin",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "bidirectional transformer language representation",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "introduction",
+          "ref": "bert-pretraining"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-category-transformers",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "masked language model pretraining",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": null,
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.032258,
+          "section": null,
+          "ref": "attention-is-all-you-need"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-category-transformers",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "masked language model pretraining",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.016393,
+          "section": null,
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "attention-is-all-you-need"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-category-transformers",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "masked language model pretraining",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.016393,
+          "section": null,
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "attention-is-all-you-need"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-section-results",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "GLUE benchmark average accuracy improvement",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065045,
+          "section": "results",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.06378,
+          "section": "retrieval-results",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.032018,
+          "section": "19f01f02-8011-47ec-8b55-72e28cfde099",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.032002,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.03101,
+          "section": "evaluation",
+          "ref": "colbert"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-section-results",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "GLUE benchmark average accuracy improvement",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 0.5,
+        "ndcg_at_10": 0.63093
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032522,
+          "section": "retrieval-results",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.032522,
+          "section": "results",
+          "ref": "bert-pretraining"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-section-results",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "GLUE benchmark average accuracy improvement",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032522,
+          "section": "results",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.032018,
+          "section": "19f01f02-8011-47ec-8b55-72e28cfde099",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.032002,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.031258,
+          "section": "retrieval-results",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.03101,
+          "section": "evaluation",
+          "ref": "colbert"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-paper-dpr",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "inner product similarity of question and passage vectors",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065574,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-paper-dpr",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "inner product similarity of question and passage vectors",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-paper-dpr",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "inner product similarity of question and passage vectors",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "dense-passage-retriever",
+          "ref": "dense-passage-retrieval"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-figure-paper",
+      "mode": "hybrid",
+      "result_type": "figure",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "model architecture diagram",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.032787,
+          "ref": "transformer-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "transformer-attention"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-figure-paper",
+      "mode": "keyword",
+      "result_type": "figure",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "model architecture diagram",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "transformer-architecture"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-figure-paper",
+      "mode": "semantic",
+      "result_type": "figure",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "model architecture diagram",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "figure",
+          "score": 0.016393,
+          "ref": "transformer-architecture"
+        },
+        {
+          "type": "figure",
+          "score": 0.016129,
+          "ref": "transformer-attention"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-note-category-retrieval",
+      "mode": "hybrid",
+      "result_type": "note",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "MaxSim offline document indexing",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.032787,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-dpr-dual-encoder"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-note-category-retrieval",
+      "mode": "keyword",
+      "result_type": "note",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "MaxSim offline document indexing",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-colbert-late-interaction"
+        }
+      ]
+    },
+    {
+      "query_id": "filter-note-category-retrieval",
+      "mode": "semantic",
+      "result_type": "note",
+      "category": "filter",
+      "requires_visual": false,
+      "query": "MaxSim offline document indexing",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-dpr-dual-encoder"
+        }
+      ]
+    },
+    {
+      "query_id": "multi-hop-attention-scaling-note",
+      "mode": "hybrid",
+      "result_type": "note",
+      "category": "multi_hop",
+      "requires_visual": false,
+      "query": "researcher claim that scaling dot products by the square root of the key dimension prevents softmax saturation",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.032787,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.031746,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.031054,
+          "ref": "note-attention-architecture-figure"
+        },
+        {
+          "type": "note",
+          "score": 0.03101,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.03101,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-bert-bidirectionality"
+        }
+      ]
+    },
+    {
+      "query_id": "multi-hop-attention-scaling-note",
+      "mode": "keyword",
+      "result_type": "note",
+      "category": "multi_hop",
+      "requires_visual": false,
+      "query": "researcher claim that scaling dot products by the square root of the key dimension prevents softmax saturation",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-attention-architecture-figure"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-attention-multihead"
+        }
+      ]
+    },
+    {
+      "query_id": "multi-hop-attention-scaling-note",
+      "mode": "semantic",
+      "result_type": "note",
+      "category": "multi_hop",
+      "requires_visual": false,
+      "query": "researcher claim that scaling dot products by the square root of the key dimension prevents softmax saturation",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-attention-architecture-figure"
+        }
+      ]
+    },
+    {
+      "query_id": "multi-hop-dpr-inbatch-claim",
+      "mode": "hybrid",
+      "result_type": "note",
+      "category": "multi_hop",
+      "requires_visual": false,
+      "query": "claim that in-batch negatives reuse positive passages from other questions for dense retrieval training",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.032787,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.032258,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.031025,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.03101,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.03101,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-attention-architecture-figure"
+        }
+      ]
+    },
+    {
+      "query_id": "multi-hop-dpr-inbatch-claim",
+      "mode": "keyword",
+      "result_type": "note",
+      "category": "multi_hop",
+      "requires_visual": false,
+      "query": "claim that in-batch negatives reuse positive passages from other questions for dense retrieval training",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-bert-bidirectionality"
+        }
+      ]
+    },
+    {
+      "query_id": "multi-hop-dpr-inbatch-claim",
+      "mode": "semantic",
+      "result_type": "note",
+      "category": "multi_hop",
+      "requires_visual": false,
+      "query": "claim that in-batch negatives reuse positive passages from other questions for dense retrieval training",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-attention-architecture-figure"
+        }
+      ]
+    },
+    {
+      "query_id": "multi-hop-colbert-late-interaction",
+      "mode": "hybrid",
+      "result_type": "note",
+      "category": "multi_hop",
+      "requires_visual": false,
+      "query": "claim that late interaction allows documents to be encoded offline once and reranked cheaply",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.032787,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.032002,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.03101,
+          "ref": "note-attention-architecture-figure"
+        },
+        {
+          "type": "note",
+          "score": 0.030798,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.030536,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-attention-scaling"
+        }
+      ]
+    },
+    {
+      "query_id": "multi-hop-colbert-late-interaction",
+      "mode": "keyword",
+      "result_type": "note",
+      "category": "multi_hop",
+      "requires_visual": false,
+      "query": "claim that late interaction allows documents to be encoded offline once and reranked cheaply",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-attention-architecture-figure"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-bert-bidirectionality"
+        }
+      ]
+    },
+    {
+      "query_id": "multi-hop-colbert-late-interaction",
+      "mode": "semantic",
+      "result_type": "note",
+      "category": "multi_hop",
+      "requires_visual": false,
+      "query": "claim that late interaction allows documents to be encoded offline once and reranked cheaply",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-attention-architecture-figure"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-attention-multihead"
+        }
+      ]
+    },
+    {
+      "query_id": "multi-hop-bert-pretraining-evidence",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "multi_hop",
+      "requires_visual": false,
+      "query": "bidirectional masked language modeling evidence in the BERT pre-training paper",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065574,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.0628,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.046409,
+          "section": "introduction",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.031281,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.03055,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.03009,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.029412,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.028571,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "f2bd42e8-1489-4576-aa6f-c15bc9db6228"
+        }
+      ]
+    },
+    {
+      "query_id": "multi-hop-bert-pretraining-evidence",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "multi_hop",
+      "requires_visual": false,
+      "query": "bidirectional masked language modeling evidence in the BERT pre-training paper",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.031746,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.016129,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": "introduction",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "f2bd42e8-1489-4576-aa6f-c15bc9db6228"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "57d6d99a-6111-444b-901e-977581290662"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": "a88bd41d-455a-4610-8dd9-a5197f8fc6d7",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "8d5510c5-6faf-4a0b-a2d4-8632632c68a8"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        }
+      ]
+    },
+    {
+      "query_id": "multi-hop-bert-pretraining-evidence",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "multi_hop",
+      "requires_visual": false,
+      "query": "bidirectional masked language modeling evidence in the BERT pre-training paper",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "pre-training-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.031054,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.031025,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        }
+      ]
+    },
+    {
+      "query_id": "relational-transformers-papers",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "relational",
+      "requires_visual": false,
+      "query": "papers sharing the Transformers category that propose attention or bidirectional transformer pretraining",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065309,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.064781,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.046154,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.04595,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.03055,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.030366,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        }
+      ]
+    },
+    {
+      "query_id": "relational-transformers-papers",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "relational",
+      "requires_visual": false,
+      "query": "papers sharing the Transformers category that propose attention or bidirectional transformer pretraining",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032522,
+          "section": "introduction",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.032522,
+          "section": "fine-tuning-bert",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.030769,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.030077,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        }
+      ]
+    },
+    {
+      "query_id": "relational-transformers-papers",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "relational",
+      "requires_visual": false,
+      "query": "papers sharing the Transformers category that propose attention or bidirectional transformer pretraining",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.032258,
+          "section": "introduction",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        }
+      ]
+    },
+    {
+      "query_id": "relational-retrieval-papers",
+      "mode": "hybrid",
+      "result_type": "paper",
+      "category": "relational",
+      "requires_visual": false,
+      "query": "papers sharing the Information Retrieval category about dense passage retrieval and late interaction",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.065053,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.064277,
+          "section": "evaluation",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.058689,
+          "section": "multi-head-attention",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.030579,
+          "section": "results",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.03055,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.030159,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.029631,
+          "section": "7f96f6aa-72c6-43fc-81c3-b422090687cc",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.029412,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "8d5510c5-6faf-4a0b-a2d4-8632632c68a8"
+        }
+      ]
+    },
+    {
+      "query_id": "relational-retrieval-papers",
+      "mode": "keyword",
+      "result_type": "paper",
+      "category": "relational",
+      "requires_visual": false,
+      "query": "papers sharing the Information Retrieval category about dense passage retrieval and late interaction",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032522,
+          "section": "evaluation",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.032266,
+          "section": "retrieval-results",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.029631,
+          "section": "7f96f6aa-72c6-43fc-81c3-b422090687cc",
+          "ref": "8d0a5a7a-7508-4b85-adc8-39c593eadf2a"
+        },
+        {
+          "type": "paper",
+          "score": 0.028778,
+          "section": "multi-head-attention",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.015873,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015625,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "8d5510c5-6faf-4a0b-a2d4-8632632c68a8"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "fb96443b-4448-4519-b5c8-8fd778077a78"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "f6262587-dde4-4e35-9dea-008cf0e8a72e"
+        }
+      ]
+    },
+    {
+      "query_id": "relational-retrieval-papers",
+      "mode": "semantic",
+      "result_type": "paper",
+      "category": "relational",
+      "requires_visual": false,
+      "query": "papers sharing the Information Retrieval category about dense passage retrieval and late interaction",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 1.0
+      },
+      "ranked": [
+        {
+          "type": "paper",
+          "score": 0.032787,
+          "section": "introduction",
+          "ref": "dense-passage-retrieval"
+        },
+        {
+          "type": "paper",
+          "score": 0.031754,
+          "section": "colbert-architecture",
+          "ref": "colbert"
+        },
+        {
+          "type": "paper",
+          "score": 0.030579,
+          "section": "results",
+          "ref": "bert-pretraining"
+        },
+        {
+          "type": "paper",
+          "score": 0.029911,
+          "section": "results",
+          "ref": "attention-is-all-you-need"
+        },
+        {
+          "type": "paper",
+          "score": 0.015385,
+          "section": null,
+          "ref": "25a9b09c-fe73-4e1e-b60e-2849bba9b8c3"
+        },
+        {
+          "type": "paper",
+          "score": 0.015152,
+          "section": null,
+          "ref": "e5792bfc-31fc-4b09-977c-2b4a896c4a1c"
+        },
+        {
+          "type": "paper",
+          "score": 0.014925,
+          "section": null,
+          "ref": "b08ecc23-2a5a-4b2f-bd8d-ae3cbe3e9f7b"
+        },
+        {
+          "type": "paper",
+          "score": 0.014706,
+          "section": null,
+          "ref": "81167035-4647-4c95-acf6-fed52c479261"
+        },
+        {
+          "type": "paper",
+          "score": 0.014493,
+          "section": null,
+          "ref": "cfbd2afb-7ca8-4e94-b9c7-8b1217961d0d"
+        },
+        {
+          "type": "paper",
+          "score": 0.014286,
+          "section": null,
+          "ref": "71669817-19f9-4b1a-9044-f9598f89349b"
+        }
+      ]
+    },
+    {
+      "query_id": "relational-retrieval-notes",
+      "mode": "hybrid",
+      "result_type": "note",
+      "category": "relational",
+      "requires_visual": false,
+      "query": "researcher notes on dense question passage vectors and late interaction in the Information Retrieval category",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 0.919721
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.032787,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.032258,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.031746,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.030769,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.03055,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.03055,
+          "ref": "note-attention-architecture-figure"
+        },
+        {
+          "type": "note",
+          "score": 0.030303,
+          "ref": "note-bert-bidirectionality"
+        }
+      ]
+    },
+    {
+      "query_id": "relational-retrieval-notes",
+      "mode": "keyword",
+      "result_type": "note",
+      "category": "relational",
+      "requires_visual": false,
+      "query": "researcher notes on dense question passage vectors and late interaction in the Information Retrieval category",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 0.919721
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-attention-architecture-figure"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-attention-scaling"
+        }
+      ]
+    },
+    {
+      "query_id": "relational-retrieval-notes",
+      "mode": "semantic",
+      "result_type": "note",
+      "category": "relational",
+      "requires_visual": false,
+      "query": "researcher notes on dense question passage vectors and late interaction in the Information Retrieval category",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_10": 0.919721
+      },
+      "ranked": [
+        {
+          "type": "note",
+          "score": 0.016393,
+          "ref": "note-dpr-dual-encoder"
+        },
+        {
+          "type": "note",
+          "score": 0.016129,
+          "ref": "note-dpr-inbatch-negatives"
+        },
+        {
+          "type": "note",
+          "score": 0.015873,
+          "ref": "note-colbert-late-interaction"
+        },
+        {
+          "type": "note",
+          "score": 0.015625,
+          "ref": "note-attention-scaling"
+        },
+        {
+          "type": "note",
+          "score": 0.015385,
+          "ref": "note-attention-multihead"
+        },
+        {
+          "type": "note",
+          "score": 0.015152,
+          "ref": "note-bert-bidirectionality"
+        },
+        {
+          "type": "note",
+          "score": 0.014925,
+          "ref": "note-attention-architecture-figure"
+        }
+      ]
+    }
+  ]
+}

@@ -131,15 +131,15 @@ def _serialize_hit(
     entry: dict[str, Any] = {"type": hit.type, "score": round(hit.score, 6)}
     if hit.type == "paper":
         paper_key = paper_keys.get(hit.id, hit.id)
-        entry["key"] = paper_key
+        entry["ref"] = paper_key
         if hit.section is not None and hit.section.id is not None:
             entry["section"] = section_keys.get((paper_key, hit.section.id), hit.section.id)
         else:
             entry["section"] = None
     elif hit.type == "note":
-        entry["key"] = note_keys.get(hit.id, hit.id)
+        entry["ref"] = note_keys.get(hit.id, hit.id)
     else:
-        entry["key"] = figure_keys.get(hit.id, hit.id)
+        entry["ref"] = figure_keys.get(hit.id, hit.id)
     return entry
 
 

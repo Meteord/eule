@@ -46,6 +46,13 @@ deeper prefixes can add RRF contributions to an already-returned hit, scores
 and ordering near a page boundary can shift when a later request uses a deeper
 window. Use filters to narrow results beyond the depth limit.
 
+Semantic search needs at least one configured embedding space
+(`EULE_EMBEDDING_SPACES`; see
+[Configuration](../operations/configuration.md#embedding-spaces)). With the
+default empty registry, `mode=keyword` works normally, `mode=hybrid` returns
+keyword-only results, and `mode=semantic` returns an empty `200` response with
+no hits.
+
 The `/` page of the SPA offers the query input, mode, type and filter controls, and result cards for papers, notes and figures (with thumbnails).
 
 ## How a query runs

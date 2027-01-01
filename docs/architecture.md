@@ -324,7 +324,7 @@ The environment variable reference lives in [Configuration](operations/configura
 - Zotero integration (Web API vs local API), sync direction, `zotero_key` identity (ADR 0012).
 - LLM layer: paper/section summaries and LLM reference extraction for the OCR path remain open; claim extraction, evidence gates and the retrieval support check are decided in ADR 0017, contradiction surfacing in ADR 0018, the provider boundary in ADR 0021 and agentic Q&A in ADR 0022.
 - Authentication, user management, OIDC (ADR 0006).
-- Concrete embedding provider/model and dimensions for the first baseline; evaluation of candidates on the seed query set (registry, provider boundary, `openai_compatible` adapter and backfill are implemented; the model choice remains configuration, not code).
+- Embedding baseline evaluation: the first text model is documented and measured (`mistral-embed` via `openai_compatible`, 1024 dimensions; see [Configuration](operations/configuration.md#embedding-spaces) and [Retrieval evaluation](development/retrieval-evaluation.md#baseline-status-and-initial-choices)); the model choice remains configuration, not code. The image space remains open at #51.
 - Reranking and query expansion (evaluated tune-ups for anchors; ADR 0020–0022).
 - Multi-turn `/ask` conversations and the Personalized PageRank walk variant.
 - Image-example search and page-image embeddings.

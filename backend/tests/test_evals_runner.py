@@ -316,7 +316,7 @@ def test_run_evaluation_reports_metrics_per_mode_and_result_type() -> None:
         {
             "type": "paper",
             "score": 0.01,
-            "key": "attention-is-all-you-need",
+            "ref": "attention-is-all-you-need",
             "section": "scaled-dot-product-attention",
         }
     ]
@@ -458,6 +458,6 @@ def test_runner_uses_real_search_service_contract_offline() -> None:
     assert result["summary"]["keyword"]["by_result_type"]["paper"]["recall_at_k"] == 1.0
     evaluation = result["evaluations"][0]
     assert evaluation["mode"] == "keyword"
-    assert evaluation["ranked"][0]["key"] == "attention-is-all-you-need"
+    assert evaluation["ranked"][0]["ref"] == "attention-is-all-you-need"
     assert {call.label for call in repository.calls} == {"Paper", "Chunk"}
     assert all(call.kind == "fulltext" for call in repository.calls)
