@@ -235,7 +235,7 @@ Figures are indexed twice: caption/OCR text in the text space, crop image in the
 
 ### Evaluation
 
-`backend/evals/` holds a growing set of queries with expected results (paper/section/figure identifiers, optional filters, optional graded relevance) and a runner that computes recall@k, MRR and nDCG@10 per modality against the retrieval service. Run it whenever chunking, indexes, fusion or an embedding model changes; record results in the PR or issue. The set starts small and hand-curated and grows with real searches that failed.
+`backend/evals/` holds a growing set of queries with expected results (paper/section/figure/note identifiers, optional filters, optional graded relevance) and an opt-in runner that seeds a small versioned public-paper corpus, calls the real retrieval service and computes recall@k, MRR and nDCG@10 per mode (hybrid, keyword, semantic) and result type (paper, note, figure). Results record the embedding spaces/model/dimensions, chunk settings, RRF `k`, git revision and timestamp without secrets. Run it whenever chunking, indexes, fusion or an embedding model changes; compare against the committed baseline result. The set starts small and hand-curated and grows with real searches that failed. See [Retrieval evaluation](development/retrieval-evaluation.md) for the corpus, metrics, schema and commands.
 
 ## 6. API surface
 

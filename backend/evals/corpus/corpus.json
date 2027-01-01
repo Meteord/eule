@@ -1,0 +1,368 @@
+{
+  "version": "1",
+  "name": "eule-retrieval-corpus-v1",
+  "description": "Small hand-curated evaluation corpus of public papers (metadata, excerpts, figure crops) and researcher notes for retrieval evaluation (ADR 0009, ADR 0010).",
+  "source_notes": {
+    "attention-is-all-you-need": "Vaswani et al., Attention Is All You Need, NeurIPS 2017, arXiv:1706.03762v7. Figure crops from the arXiv PDF; Google grants permission to reproduce figures with attribution.",
+    "bert-pretraining": "Devlin et al., BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding, NAACL 2019, arXiv:1810.04805v2.",
+    "dense-passage-retrieval": "Karpukhin et al., Dense Passage Retrieval for Open-Domain Question Answering, EMNLP 2020, arXiv:2004.04906v3. Figure crop from the arXiv PDF.",
+    "colbert": "Khattab and Zaharia, ColBERT: Efficient and Effective Passage Search via Contextualized Late Interaction over BERT, SIGIR 2020, arXiv:2004.12832. Figure crop from the arXiv PDF."
+  },
+  "categories": [
+    {
+      "key": "nlp",
+      "name": "Natural Language Processing",
+      "description": "Language understanding and generation.",
+      "parent": null
+    },
+    {
+      "key": "transformers",
+      "name": "Transformers",
+      "description": "Self-attention and transformer architectures.",
+      "parent": "nlp"
+    },
+    {
+      "key": "retrieval",
+      "name": "Information Retrieval",
+      "description": "Passage and document retrieval.",
+      "parent": "nlp"
+    },
+    {
+      "key": "question-answering",
+      "name": "Open-Domain Question Answering",
+      "description": "Retrieval and reading for open-domain QA.",
+      "parent": "retrieval"
+    }
+  ],
+  "papers": [
+    {
+      "key": "attention-is-all-you-need",
+      "title": "Attention Is All You Need",
+      "abstract": "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder. We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely. Experiments on two machine translation tasks show these models to be superior in quality while being more parallelizable and requiring significantly less time to train. Our model achieves 28.4 BLEU on the WMT 2014 English-to-German translation task and 41.8 BLEU on the WMT 2014 English-to-French translation task.",
+      "year": 2017,
+      "venue": "NeurIPS",
+      "arxiv_id": "1706.03762",
+      "doi": null,
+      "categories": [
+        "transformers"
+      ],
+      "authors": [
+        "Ashish Vaswani",
+        "Noam Shazeer",
+        "Niki Parmar",
+        "Jakob Uszkoreit",
+        "Llion Jones",
+        "Aidan N. Gomez",
+        "Lukasz Kaiser",
+        "Illia Polosukhin"
+      ],
+      "sections": [
+        {
+          "key": "introduction",
+          "kind": "introduction",
+          "title": "Introduction",
+          "text": "Recurrent neural networks, long short-term memory and gated recurrent neural networks in particular, have been firmly established as state of the art approaches in sequence modeling and transduction problems such as language modeling and machine translation. Recurrent models typically factor computation along the symbol positions of the input and output sequences. Aligning the positions to steps in computation time, they generate a sequence of hidden states as a function of the previous hidden state and the input for position t. This inherently sequential nature precludes parallelization within training examples, which becomes critical at longer sequence lengths, as memory constraints limit batching across examples.\n\nAttention mechanisms have become an integral part of compelling sequence modeling and transduction models in various tasks, allowing modeling of dependencies without regard to their distance in the input or output sequences. In all but a few cases, however, such attention mechanisms are used in conjunction with a recurrent network.\n\nIn this work we propose the Transformer, a model architecture eschewing recurrence and instead relying entirely on an attention mechanism to draw global dependencies between input and output. The Transformer allows for significantly more parallelization and can reach a new state of the art in translation quality after being trained for as little as twelve hours on eight P100 GPUs."
+        },
+        {
+          "key": "model-architecture",
+          "kind": "methods",
+          "title": "Model Architecture",
+          "text": "Most competitive neural sequence transduction models have an encoder-decoder structure. Here, the encoder maps an input sequence of symbol representations to a sequence of continuous representations z. Given z, the decoder then generates an output sequence of symbols one element at a time. At each step the model is auto-regressive, consuming the previously generated symbols as additional input when generating the next.\n\nThe Transformer follows this overall architecture using stacked self-attention and point-wise, fully connected layers for both the encoder and decoder, shown in the left and right halves of Figure 1, respectively. The encoder is composed of a stack of N = 6 identical layers. Each layer has two sub-layers. The first is a multi-head self-attention mechanism, and the second is a simple, position-wise fully connected feed-forward network. We employ a residual connection around each of the two sub-layers, followed by layer normalization. That is, the output of each sub-layer is LayerNorm(x + Sublayer(x)). To facilitate these residual connections, all sub-layers in the model, as well as the embedding layers, produce outputs of dimension dmodel = 512.\n\nThe decoder is also composed of a stack of N = 6 identical layers. In addition to the two sub-layers in each encoder layer, the decoder inserts a third sub-layer, which performs multi-head attention over the output of the encoder stack. Similar to the encoder, we employ residual connections around each of the sub-layers, followed by layer normalization. We also modify the self-attention sub-layer in the decoder stack to prevent positions from attending to subsequent positions. This masking, combined with the fact that the output embeddings are offset by one position, ensures that the predictions for position i can depend only on the known outputs at positions less than i."
+        },
+        {
+          "key": "scaled-dot-product-attention",
+          "kind": "methods",
+          "title": "Scaled Dot-Product Attention",
+          "text": "An attention function can be described as mapping a query and a set of key-value pairs to an output, where the query, keys, values, and output are all vectors. The output is computed as a weighted sum of the values, where the weight assigned to each value is computed by a compatibility function of the query with the corresponding key.\n\nWe call our particular attention Scaled Dot-Product Attention. The input consists of queries and keys of dimension dk, and values of dimension dv. We compute the dot products of the query with all keys, divide each by the square root of dk, and apply a softmax function to obtain the weights on the values. In practice, we compute the attention function on a set of queries simultaneously, packed together into a matrix Q. The keys and values are also packed together into matrices K and V. The two most commonly used attention functions are additive attention and dot-product attention. Dot-product attention is identical to our algorithm, except for the scaling factor of 1 divided by the square root of dk.\n\nAdditive attention computes the compatibility function using a feed-forward network with a single hidden layer. While the two are similar in theoretical complexity, dot-product attention is much faster and more space-efficient in practice, since it can be implemented using highly optimized matrix multiplication code. We suspect that for large values of dk, the dot products grow large in magnitude, pushing the softmax function into regions where it has extremely small gradients. To counteract this effect, we scale the dot products by 1 divided by the square root of dk."
+        },
+        {
+          "key": "multi-head-attention",
+          "kind": "methods",
+          "title": "Multi-Head Attention",
+          "text": "Instead of performing a single attention function with dmodel-dimensional keys, values and queries, we found it beneficial to linearly project the queries, keys and values h times with different, learned linear projections to dk, dk and dv dimensions, respectively. On each of these projected versions of queries, keys and values we then perform the attention function in parallel, yielding dv-dimensional output values. These are concatenated and once again projected, resulting in the final values.\n\nMulti-head attention allows the model to jointly attend to information from different representation subspaces at different positions. With a single attention head, averaging inhibits this. In this work we employ h = 8 parallel attention layers, or heads. For each of these we use dk = dv = dmodel / h = 64. Due to the reduced dimension of each head, the total computational cost is similar to that of single-head attention with full dimensionality.\n\nThe Transformer uses multi-head attention in three different ways. In encoder-decoder attention layers, the queries come from the previous decoder layer, and the memory keys and values come from the output of the encoder. The encoder contains self-attention layers where all of the keys, values and queries come from the same place. Similarly, self-attention layers in the decoder allow each position in the decoder to attend to all positions in the decoder up to and including that position. We implement this inside of scaled dot-product attention by masking out all values in the input of the softmax which correspond to illegal connections."
+        },
+        {
+          "key": "results",
+          "kind": "results",
+          "title": "Results",
+          "text": "On the WMT 2014 English-to-German translation task, the big transformer model outperforms the best previously reported models, including ensembles, by more than 2.0 BLEU, establishing a new state-of-the-art BLEU score of 28.4. The configuration of this model is listed in Table 3. Training took 3.5 days on 8 P100 GPUs. Even our base model surpasses all previously published models and ensembles, at a fraction of the training cost of any of the competitive models.\n\nOn the WMT 2014 English-to-French translation task, our big model achieves a BLEU score of 41.0, outperforming all of the previously published single models, at less than one quarter of the training cost of the previous state-of-the-art model. For the base models, we used a single model obtained by averaging the last 5 checkpoints. For the big models, we averaged the last 20 checkpoints. We used beam search with a beam size of 4 and length penalty alpha = 0.6. We set the maximum output length during inference to input length plus 50, but terminate early when possible.\n\nTo evaluate the importance of different components of the Transformer, we varied our base model in different ways, measuring the change in performance on English-to-German translation on the development set. We show that the Transformer generalizes well to other tasks by applying it successfully to English constituency parsing both with large and limited training data."
+        }
+      ],
+      "figures": [
+        {
+          "key": "transformer-architecture",
+          "label": "Figure 1",
+          "caption": "The Transformer - model architecture.",
+          "ocr_text": "",
+          "page": 3,
+          "image": "figures/transformer_architecture.png"
+        },
+        {
+          "key": "transformer-attention",
+          "label": "Figure 2",
+          "caption": "Scaled Dot-Product Attention and Multi-Head Attention consists of several attention layers running in parallel.",
+          "ocr_text": "",
+          "page": 4,
+          "image": "figures/transformer_attention.png"
+        }
+      ]
+    },
+    {
+      "key": "bert-pretraining",
+      "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+      "abstract": "We introduce a new language representation model called BERT, which stands for Bidirectional Encoder Representations from Transformers. Unlike recent language representation models, BERT is designed to pre-train deep bidirectional representations from unlabeled text by jointly conditioning on both left and right context in all layers. As a result, the pre-trained BERT model can be fine-tuned with just one additional output layer to create state-of-the-art models for a wide range of tasks, such as question answering and language inference, without substantial task-specific architecture modifications. BERT obtains new state-of-the-art results on eleven natural language processing tasks, including pushing the GLUE score to 80.5%.",
+      "year": 2019,
+      "venue": "NAACL",
+      "arxiv_id": "1810.04805",
+      "doi": null,
+      "categories": [
+        "transformers"
+      ],
+      "authors": [
+        "Jacob Devlin",
+        "Ming-Wei Chang",
+        "Kenton Lee",
+        "Kristina Toutanova"
+      ],
+      "sections": [
+        {
+          "key": "introduction",
+          "kind": "introduction",
+          "title": "Introduction",
+          "text": "Language model pre-training has been shown to be effective for improving many natural language processing tasks. These include sentence-level tasks such as natural language inference and paraphrasing, which aim to predict the relationships between sentences by analyzing them holistically, as well as token-level tasks such as named entity recognition and question answering, where models are required to produce fine-grained output at the token level.\n\nThere are two existing strategies for applying pre-trained language representations to downstream tasks: feature-based and fine-tuning. The feature-based approach, such as ELMo, uses task-specific architectures that include the pre-trained representations as additional features. The fine-tuning approach, such as the Generative Pre-trained Transformer, introduces minimal task-specific parameters, and is trained on the downstream tasks by simply fine-tuning all pre-trained parameters. The two approaches share the same objective function during pre-training, where they use unidirectional language models to learn general language representations.\n\nWe argue that current techniques restrict the power of the pre-trained representations, especially for the fine-tuning approaches. The major limitation is that standard language models are unidirectional, and this limits the choice of architectures that can be used during pre-training. In this paper, we improve the fine-tuning based approaches by proposing BERT: Bidirectional Encoder Representations from Transformers. BERT alleviates the previously mentioned unidirectionality constraint by using a masked language model pre-training objective, inspired by the Cloze task."
+        },
+        {
+          "key": "bert-input-representation",
+          "kind": "methods",
+          "title": "BERT Input Representation",
+          "text": "To make BERT handle a variety of downstream tasks, our input representation is able to unambiguously represent both a single sentence and a pair of sentences in one token sequence. Throughout this work, a sentence can be an arbitrary span of contiguous text, rather than an actual linguistic sentence. A sequence refers to the input token sequence to BERT, which may be a single sentence or two sentences packed together.\n\nWe use WordPiece embeddings with a 30,000 token vocabulary. The first token of every sequence is always a special classification token ([CLS]). The final hidden state corresponding to this token is used as the aggregate sequence representation for classification tasks. Sentence pairs are packed together into a single sequence. We differentiate the sentences in two ways. First, we separate them with a special token ([SEP]). Second, we add a learned embedding to every token indicating whether it belongs to sentence A or sentence B.\n\nFor a given token, its input representation is constructed by summing the corresponding token, segment, and position embeddings."
+        },
+        {
+          "key": "pre-training-bert",
+          "kind": "methods",
+          "title": "Pre-training BERT",
+          "text": "Unlike previous work, we do not use traditional left-to-right or right-to-left language models to pre-train BERT. Instead, we pre-train BERT using two unsupervised tasks. In order to train a deep bidirectional representation, we simply mask some percentage of the input tokens at random, and then predict those masked tokens. We refer to this procedure as a masked LM (MLM), although it is often referred to as a Cloze task in the literature. In this case, the final hidden vectors corresponding to the mask tokens are fed into an output softmax over the vocabulary, as in a standard language model. In all of our experiments, we mask 15% of all WordPiece tokens in each sequence at random. In contrast to denoising auto-encoders, we only predict the masked words rather than reconstructing the entire input.\n\nAlthough this allows us to obtain a bidirectional pre-trained model, a downside is that we are creating a mismatch between pre-training and fine-tuning, since the [MASK] token does not appear during fine-tuning. To mitigate this, we do not always replace masked words with the actual [MASK] token. The training data generator chooses 15% of the token positions at random for prediction. If the i-th token is chosen, we replace the i-th token with the [MASK] token 80% of the time, a random token 10% of the time, or the unchanged i-th token 10% of the time. Then the token representation is used to predict the original token with cross entropy loss.\n\nMany important downstream tasks such as Question Answering and Natural Language Inference are based on understanding the relationship between two sentences, which is not directly captured by language modeling. In order to train a model that understands sentence relationships, we pre-train for a binarized next sentence prediction task that can be trivially generated from any monolingual corpus. When choosing the sentences A and B for each pre-training example, 50% of the time B is the actual next sentence that follows A (labeled as IsNext), and 50% of the time it is a random sentence from the corpus (labeled as NotNext).\n\nThe pre-training corpus is BooksCorpus (800M words) and English Wikipedia (2,500M words). It is critical to use a document-level corpus rather than a shuffled sentence-level corpus in order to extract long contiguous sequences."
+        },
+        {
+          "key": "fine-tuning-bert",
+          "kind": "methods",
+          "title": "Fine-tuning BERT",
+          "text": "Fine-tuning is straightforward since the self-attention mechanism in the Transformer allows BERT to model many downstream tasks, whether they involve single text or text pairs, by swapping out the appropriate inputs and outputs. For applications involving text pairs, a common pattern is to independently encode text pairs before applying bidirectional cross attention. BERT instead uses the self-attention mechanism to unify these two stages, as encoding a concatenated text pair with self-attention effectively includes bidirectional cross attention between two sentences.\n\nFor each task, we simply plug in the task-specific inputs and outputs into BERT and fine-tune all the parameters end-to-end. At the input, sentence A and sentence B from pre-training are analogous to sentence pairs in paraphrasing, hypothesis-premise pairs in entailment, question-passage pairs in question answering, and a degenerate text-pair in text classification or sequence tagging. At the output, the token representations are fed into an output layer for token-level tasks, such as sequence tagging or question answering, and the [CLS] representation is fed into an output layer for classification, such as entailment or sentiment analysis."
+        },
+        {
+          "key": "results",
+          "kind": "results",
+          "title": "Results",
+          "text": "We use a batch size of 32 and fine-tune for 3 epochs over the data for all GLUE tasks. For each task, we selected the best fine-tuning learning rate among 5e-5, 4e-5, 3e-5, and 2e-5 on the Dev set. Additionally, for BERT Large we found that fine-tuning was sometimes unstable on small datasets, so we ran several random restarts and selected the best model on the Dev set.\n\nResults are presented in Table 1. Both BERT Base and BERT Large outperform all systems on all tasks by a substantial margin, obtaining 4.5% and 7.0% respective average accuracy improvement over the prior state of the art. Note that BERT Base and OpenAI GPT are nearly identical in terms of model architecture apart from the attention masking. For the largest and most widely reported GLUE task, MNLI, BERT obtains a 4.6% absolute accuracy improvement. On the official GLUE leaderboard, BERT Large obtains a score of 80.5, compared to OpenAI GPT, which obtains 72.8 as of the date of writing.\n\nFor SQuAD v1.1 question answering, BERT Large single model reaches 84.1 EM and 90.9 F1 on the development set, and the ensemble reaches 87.4 EM and 93.2 F1 on the test set. The SQuAD 2.0 task extends the problem definition by allowing for the possibility that no short answer exists in the provided paragraph. We treat questions that do not have an answer as having an answer span with start and end at the [CLS] token."
+        }
+      ],
+      "figures": []
+    },
+    {
+      "key": "dense-passage-retrieval",
+      "title": "Dense Passage Retrieval for Open-Domain Question Answering",
+      "abstract": "Open-domain question answering relies on efficient passage retrieval to select candidate contexts, where traditional sparse vector space models, such as TF-IDF or BM25, are the de facto method. In this work, we show that retrieval can be practically implemented using dense representations alone, where embeddings are learned from a small number of questions and passages by a simple dual-encoder framework. When evaluated on a wide range of open-domain QA datasets, our dense retriever outperforms a strong Lucene-BM25 system greatly by 9%-19% absolute in terms of top-20 passage retrieval accuracy.",
+      "year": 2020,
+      "venue": "EMNLP",
+      "arxiv_id": "2004.04906",
+      "doi": null,
+      "categories": [
+        "retrieval",
+        "question-answering"
+      ],
+      "authors": [
+        "Vladimir Karpukhin",
+        "Barlas Oguz",
+        "Sewon Min",
+        "Patrick Lewis",
+        "Ledell Wu",
+        "Sergey Edunov",
+        "Danqi Chen",
+        "Wen-tau Yih"
+      ],
+      "sections": [
+        {
+          "key": "introduction",
+          "kind": "introduction",
+          "title": "Introduction",
+          "text": "Open-domain question answering is a task that answers factoid questions using a large collection of documents. The advances of reading comprehension models suggest a simplified two-stage framework: a context retriever first selects a small subset of passages where some of them contain the answer to the question, and then a machine reader can thoroughly examine the retrieved contexts and identify the correct answer. Although reducing open-domain QA to machine reading is a very reasonable strategy, a huge performance degradation is often observed in practice, indicating the need of improving retrieval.\n\nRetrieval in open-domain QA is usually implemented using TF-IDF or BM25, which matches keywords efficiently with an inverted index and can be seen as representing the question and context in high-dimensional, sparse vectors. Conversely, the dense, latent semantic encoding is complementary to sparse representations by design. For example, synonyms or paraphrases that consist of completely different tokens may still be mapped to vectors close to each other. Consider the question who is the bad guy in Lord of the Rings, which can be answered from the context that Sala Baker is best known for portraying the villain Sauron. A term-based system would have difficulty retrieving such a context, while a dense retrieval system would be able to better match bad guy with villain and fetch the correct context.\n\nHowever, it is generally believed that learning a good dense vector representation needs a large number of labeled pairs of questions and contexts. In this paper we address the question: can we train a better dense embedding model using only pairs of questions and passages, without additional pretraining? By leveraging the standard BERT pretrained model and a dual-encoder architecture, we focus on developing the right training scheme using a relatively small number of question and passage pairs. Our final solution is simple: the embedding is optimized for maximizing inner products of the question and relevant passage vectors, with an objective comparing all pairs of questions and passages in a batch."
+        },
+        {
+          "key": "dense-passage-retriever",
+          "kind": "methods",
+          "title": "Dense Passage Retriever",
+          "text": "Given a collection of M text passages, the goal of our dense passage retriever is to index all the passages in a low-dimensional and continuous space, such that it can retrieve efficiently the top k passages relevant to the input question for the reader at run-time. At run-time, DPR applies a different encoder that maps the input question to a d-dimensional vector, and retrieves k passages whose vectors are closest to the question vector. We define the similarity between the question and the passage using the dot product of their vectors. Although more expressive model forms for measuring the similarity between a question and a passage do exist, such as networks consisting of multiple layers of cross attentions, the similarity function needs to be decomposable so that the representations of the collection of passages can be precomputed.\n\nMost decomposable similarity functions are some transformations of Euclidean distance. For instance, cosine is equivalent to inner product for unit vectors and the Mahalanobis distance is equivalent to L2 distance in a transformed space. Inner product search has been widely used and studied, as well as its connection to cosine similarity and L2 distance. As our ablation study finds other similarity functions perform comparably, we thus choose the simpler inner product function and improve the dense passage retriever by learning better encoders.\n\nAlthough in principle the question and passage encoders can be implemented by any neural networks, in this work we use two independent BERT base uncased networks and take the representation at the [CLS] token as the output, so d = 768. During inference time, we apply the passage encoder to all the passages and index them using FAISS offline. Given a question at run-time, we derive its embedding and retrieve the top k passages with embeddings closest to the question vector."
+        },
+        {
+          "key": "training",
+          "kind": "methods",
+          "title": "Training",
+          "text": "Training the encoders so that the dot-product similarity becomes a good ranking function for retrieval is essentially a metric learning problem. The goal is to create a vector space such that relevant pairs of questions and passages will have smaller distance, that is higher similarity, than the irrelevant ones, by learning a better embedding function. Each training instance contains one question and one relevant positive passage, along with n irrelevant negative passages. We optimize the loss function as the negative log likelihood of the positive passage.\n\nFor retrieval problems, it is often the case that positive examples are available explicitly, while negative examples need to be selected from an extremely large pool. In practice, how to select negative examples is often overlooked but could be decisive for learning a high-quality encoder. We consider three different types of negatives: random passages from the corpus, BM25 top passages which do not contain the answer but match most question tokens, and gold positive passages paired with other questions which appear in the training set.\n\nThe trick of in-batch negatives has been used in the full batch setting and more recently for mini-batch training. It has been shown to be an effective strategy for learning a dual-encoder model that boosts the number of training examples. In-batch negative training is an easy and memory-efficient way to reuse the negative examples already in the batch rather than creating new ones. It produces more pairs and thus increases the number of training examples, which might contribute to the good model performance. We find that adding a single BM25 negative passage improves the result substantially while adding two does not help further. For each question, we use the positive passage plus one BM25 negative passage and reuse other questions' positives in the batch as negatives."
+        },
+        {
+          "key": "retrieval-results",
+          "kind": "results",
+          "title": "Retrieval Results",
+          "text": "We train a multi-dataset encoder by combining training data from all datasets excluding SQuAD. In addition to DPR, we also present the results of BM25, the traditional retrieval method, and BM25+DPR, using a linear combination of their scores as the new ranking function. The DPR model used in our main experiments is trained using the in-batch negative setting with a batch size of 128 and one additional BM25 negative passage per question. We trained the question and passage encoders for up to 40 epochs for large datasets and 100 epochs for small datasets.\n\nTable 2 compares different passage retrieval systems on five QA datasets, using the top-k accuracy as the metric. With the same training data, DPR performs consistently better than BM25 on all datasets. For example, on the Natural Questions test set, the single DPR model achieves 78.4 top-20 accuracy compared to 59.1 for BM25, and 85.4 top-100 accuracy compared to 73.7 for BM25. Combining BM25 and DPR usually yields further improvements.\n\nWe also explore how many training examples are needed to achieve good passage retrieval performance. Figure 1 illustrates the top-k retrieval accuracy with respect to different numbers of training examples, measured on the development set of Natural Questions. A dense passage retriever trained using only 1,000 examples already outperforms BM25. This suggests that with a general pretrained language model, it is possible to train a high-quality dense retriever with a small number of question-passage pairs. Adding more training examples from 1k to 59k further improves the retrieval accuracy consistently."
+        }
+      ],
+      "figures": [
+        {
+          "key": "dpr-topk-accuracy",
+          "label": "Figure 1",
+          "caption": "Retriever top-k accuracy with different numbers of training examples used in our dense passage retriever.",
+          "ocr_text": "",
+          "page": 5,
+          "image": "figures/dpr_topk_accuracy.png"
+        }
+      ]
+    },
+    {
+      "key": "colbert",
+      "title": "ColBERT: Efficient and Effective Passage Search via Contextualized Late Interaction over BERT",
+      "abstract": "Recent progress in Natural Language Understanding is driving fast-paced advances in Information Retrieval, largely owed to fine-tuning deep language models for document ranking. While remarkably effective, ranking models based on these language models increase computational cost by orders of magnitude over prior approaches, particularly as they must feed each query-document pair through a massive neural network to compute a single relevance score. To tackle this, we present ColBERT, a novel ranking model that adapts deep language models, in particular BERT, for efficient retrieval. ColBERT introduces a late interaction architecture that independently encodes the query and the document using BERT and then employs a cheap yet powerful interaction step that models their fine-grained similarity. Results show that ColBERT's effectiveness is competitive with existing BERT-based models while executing two orders-of-magnitude faster and requiring four orders-of-magnitude fewer FLOPs per query.",
+      "year": 2020,
+      "venue": "SIGIR",
+      "arxiv_id": "2004.12832",
+      "doi": "10.1145/3397271.3401075",
+      "categories": [
+        "retrieval"
+      ],
+      "authors": [
+        "Omar Khattab",
+        "Matei Zaharia"
+      ],
+      "sections": [
+        {
+          "key": "introduction",
+          "kind": "introduction",
+          "title": "Introduction",
+          "text": "Over the past few years, the Information Retrieval community has witnessed the introduction of a host of neural ranking models. Many of these models employ embedding-based representations of queries and documents and directly model local interactions between their contents. Among them, a recent approach has emerged that fine-tunes deep pre-trained language models like ELMo and BERT for estimating relevance. By computing deeply-contextualized semantic representations of query-document pairs, these language models help bridge the lexical gap between queries and documents. However, while remarkably effective, these models increase computational cost by orders of magnitude over prior approaches, particularly as they must feed each query-document pair through a massive neural network to compute a single relevance score.\n\nTo reconcile efficiency and contextualization in IR, we propose ColBERT, a ranking model based on contextualized late interaction over BERT. Under late interaction, the query and the document are separately encoded into two sets of contextual embeddings, and relevance is evaluated using cheap and pruning-friendly computations between both sets. Every query embedding interacts with all document embeddings via a MaxSim operator, which computes maximum similarity, and the scalar outputs of these operators are summed across query terms. This paradigm allows ColBERT to exploit deep language model-based representations while shifting the cost of encoding documents offline and amortizing the cost of encoding the query once across all ranked documents.\n\nAdditionally, it enables ColBERT to leverage vector-similarity search indexes to retrieve the top-k results directly from a large document collection, substantially improving recall over models that only re-rank the output of term-based retrieval. ColBERT can serve queries in tens or few hundreds of milliseconds. When used for re-ranking, it delivers over 170 times speedup and requires 14,000 times fewer FLOPs relative to existing BERT-based models, while being more effective than every non-BERT baseline."
+        },
+        {
+          "key": "colbert-architecture",
+          "kind": "methods",
+          "title": "ColBERT Architecture",
+          "text": "ColBERT prescribes a simple framework for balancing the quality and cost of neural IR, particularly deep language models like BERT. Delaying the query-document interaction can facilitate cheap neural re-ranking through pre-computation and even support practical end-to-end neural retrieval through vector-similarity indexes. Although ColBERT's late-interaction framework can be applied to a wide variety of architectures, we focus this work on bidirectional transformer-based encoders, that is BERT.\n\nFigure 3 depicts the general architecture of ColBERT, which comprises a query encoder, a document encoder, and the late interaction mechanism. Given a query q and document d, the query encoder encodes q into a bag of fixed-size embeddings Eq while the document encoder encodes d into another bag Ed. Crucially, each embedding in Eq and Ed is contextualized based on the other terms in q or d, respectively. Using Eq and Ed, ColBERT computes the relevance score between q and d via late interaction, which we define as a summation of maximum similarity (MaxSim) operators. In particular, we find the maximum cosine similarity of each vector in Eq with vectors in Ed, and combine the outputs via summation.\n\nThis interaction mechanism softly searches for each query term against the document embeddings, quantifying the strength of the match via the largest similarity score between the query term and a document term. Given these term scores, it estimates the document relevance by summing the matching evidence across all query terms. A summation of maximum similarity computations stands out as a particularly cheap interaction mechanism and is amenable to highly-efficient pruning for top-k retrieval, enabling vector-similarity algorithms for skipping documents without materializing the full interaction matrix.\n\nColBERT shares a single BERT model among our query and document encoders but distinguishes input sequences that correspond to queries and documents by prepending a special token [Q] to queries and another token [D] to documents. We prepend [CLS] and pad queries with [mask] tokens to a pre-defined number of tokens, a step we call query augmentation. It serves as a soft, differentiable mechanism for learning to expand queries with new terms or to re-weigh existing terms based on their importance for matching the query. Document embeddings are filtered to remove punctuation and normalized to unit length so dot products become cosine similarity."
+        },
+        {
+          "key": "evaluation",
+          "kind": "results",
+          "title": "Evaluation",
+          "text": "We evaluate ColBERT using two recent passage search collections, MS MARCO and TREC CAR. We compare against a range of representative ranking models, including BM25, doc2query, KNRM, Duet, DeepCT, docTTTTTquery, BERT-base and BERT-large. Neural re-rankers run on top of the official BM25 top-1000 results and use a Tesla V100 GPU. The figure showing effectiveness versus mean query latency demonstrates the trade-off between quality and cost. BERT considerably improves search precision, raising MRR@10 by almost 7% against the best previous methods, while increasing latency by up to tens of thousands of milliseconds even with a high-end GPU.\n\nColBERT combines the fine-grained matching of interaction-based models and the pre-computation of document representations of representation-based models by retaining yet judiciously delaying the query-document interaction. ColBERT's late-interaction framework is evaluated in both re-ranking and full retrieval settings. As Figure 1 illustrates, ColBERT can serve queries in tens or few hundreds of milliseconds. For instance, when used for re-ranking, it delivers over 170 times speedup relative to existing BERT-based models, while being more effective than every non-BERT baseline.\n\nColBERT's indexing is the only time it needs to feed documents through BERT, and it is also practical: it can index the MS MARCO collection of 9M passages in about 3 hours using a single server with four GPUs, retaining its effectiveness with a space footprint that is two orders of magnitude smaller than re-ranking with BERT. We also evaluate using squared L2 distance as a measure of vector similarity and find that it performs comparably to cosine similarity."
+        }
+      ],
+      "figures": [
+        {
+          "key": "colbert-architecture",
+          "label": "Figure 3",
+          "caption": "The general architecture of ColBERT given a query q and a document d.",
+          "ocr_text": "",
+          "page": 3,
+          "image": "figures/colbert_architecture.png"
+        }
+      ]
+    }
+  ],
+  "notes": [
+    {
+      "key": "note-attention-multihead",
+      "kind": "claim",
+      "title": "Multi-head attention uses different representation subspaces",
+      "body": "Multi-head attention linearly projects queries, keys and values h times and performs attention in parallel, allowing the model to jointly attend to information from different representation subspaces at different positions.",
+      "paper": "attention-is-all-you-need",
+      "parent": {
+        "type": "section",
+        "key": "multi-head-attention"
+      },
+      "categories": [
+        "transformers"
+      ]
+    },
+    {
+      "key": "note-attention-scaling",
+      "kind": "note",
+      "title": "Scaling dot products prevents softmax saturation",
+      "body": "Dividing dot products by the square root of the key dimension keeps large inputs from pushing softmax into regions with extremely small gradients.",
+      "paper": "attention-is-all-you-need",
+      "parent": {
+        "type": "section",
+        "key": "scaled-dot-product-attention"
+      },
+      "categories": [
+        "transformers"
+      ]
+    },
+    {
+      "key": "note-attention-architecture-figure",
+      "kind": "annotation",
+      "title": "Transformer encoder and decoder stacks figure",
+      "body": "The figure shows an encoder stack on the left and a decoder stack on the right, each with stacked layers and residual connections.",
+      "paper": "attention-is-all-you-need",
+      "parent": {
+        "type": "figure",
+        "key": "transformer-architecture"
+      },
+      "categories": [
+        "transformers"
+      ]
+    },
+    {
+      "key": "note-bert-bidirectionality",
+      "kind": "summary",
+      "title": "BERT pretraining is deeply bidirectional",
+      "body": "Masked language modeling lets BERT fuse left and right context in every layer, unlike unidirectional left-to-right language model pretraining.",
+      "paper": "bert-pretraining",
+      "parent": {
+        "type": "section",
+        "key": "pre-training-bert"
+      },
+      "categories": [
+        "transformers"
+      ]
+    },
+    {
+      "key": "note-dpr-inbatch-negatives",
+      "kind": "claim",
+      "title": "In-batch negatives train dense retrievers efficiently",
+      "body": "DPR reuses positive passages paired with other questions in the same batch as negative examples, which improves retrieval accuracy without extra memory.",
+      "paper": "dense-passage-retrieval",
+      "parent": {
+        "type": "section",
+        "key": "training"
+      },
+      "categories": [
+        "retrieval",
+        "question-answering"
+      ]
+    },
+    {
+      "key": "note-dpr-dual-encoder",
+      "kind": "note",
+      "title": "Dense retrieval maps questions and passages to vectors",
+      "body": "A dual encoder maps questions and passages into the same vector space so nearest-neighbor search can retrieve relevant passages for open-domain questions.",
+      "paper": "dense-passage-retrieval",
+      "parent": {
+        "type": "section",
+        "key": "dense-passage-retriever"
+      },
+      "categories": [
+        "retrieval"
+      ]
+    },
+    {
+      "key": "note-colbert-late-interaction",
+      "kind": "claim",
+      "title": "Late interaction delays query-document interaction",
+      "body": "ColBERT encodes queries and documents independently into token embeddings and combines them with MaxSim, enabling offline document indexing and cheap reranking.",
+      "paper": "colbert",
+      "parent": {
+        "type": "section",
+        "key": "colbert-architecture"
+      },
+      "categories": [
+        "retrieval"
+      ]
+    }
+  ]
+}
