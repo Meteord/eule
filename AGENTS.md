@@ -19,6 +19,14 @@ backend/                 uv project: FastAPI app, worker, tests, evals
   app/workers/           queue consumer / job definitions (to be added)
   tests/
   evals/                 retrieval evaluation queries and runner (to be added)
+frontend/                pnpm project: Vue 3 + Vite + TypeScript SPA (Vuetify 3)
+  src/api/               typed fetch client, types, query keys, resource hooks
+  src/pages/             route components (placeholders for now)
+  src/features/          domain components/composables (shell/)
+  src/components/        shared loading/error/empty states
+  src/composables/       notifications and mutation helpers
+  src/router/            route records and history router
+  tests/                 Vitest unit/component tests (fetch mocked)
 docs/                    VitePress documentation site (pnpm project, English only)
   architecture.md        living architecture document (served at /architecture)
   adr/                   ADRs (index: docs/adr/index.md, served at /adr/)
@@ -35,13 +43,6 @@ infra/compose.yaml       Podman compose stack: neo4j + rustfs + grobid
 .yamllint.yml            yamllint configuration
 renovate.json            dependency updates (Renovate)
 AGENTS.md, README.md, LICENSE
-```
-
-Scaffolded next:
-
-```
-frontend/                Vue 3 + Vite + TypeScript SPA (Vuetify 3)
-  src/pages/ src/features/ src/api/ src/router/
 ```
 
 ## Commands
@@ -82,15 +83,17 @@ uv run ruff check . && uv run ruff format --check . && uv run ty check
 
 Graph integration tests start a disposable Neo4j container with Podman and skip when Podman or the image is unavailable; pull `docker.io/library/neo4j:5-community` before running them. The API applies the Neo4j schema and seeds the local user at startup.
 
-**Frontend** (once `frontend/` exists):
+**Frontend** (pnpm project in `frontend/`, Node 22+):
 
 ```bash
 cd frontend
 pnpm install
-pnpm dev        # Vite on :5173, proxies /api to :8000
-pnpm build
-pnpm test
-pnpm lint
+pnpm dev             # Vite on :5173, proxies /api to :8000
+pnpm test            # Vitest; fetch is mocked — no network
+pnpm lint            # ESLint + prettier --check
+pnpm typecheck       # vue-tsc --noEmit
+pnpm build           # typecheck + vite build
+pnpm fix             # eslint --fix + prettier --write
 ```
 
 **Docs** (VitePress site in `docs/`, pnpm only):
@@ -115,7 +118,7 @@ Local ports: SPA 5173, docs 5174, API 8000, Neo4j 7687 bolt / 7474 browser, GROB
 - **Embeddings and retrieval:** go through the embedding space registry (`EULE_EMBEDDING_SPACES`) and the provider interface in `backend/app/search/`. Never hardcode a model or write ad-hoc vector properties; a new model is a new space plus index plus backfill job (ADR 0009). Tests use a fake provider — no network in tests.
 - **External services:** GROBID via `EULE_GROBID_URL`; Mistral OCR only through the fallback gate (ADR 0008). Do not call OCR/embedding APIs from tests; use fixtures/fakes.
 - **API:** REST under `/api/v1` (ADR 0015). Pydantic schemas are separate from graph records. Use the error envelope `{"error": {"code", "message", "details"}}`. There is no authentication yet: the API is unauthenticated and must bind to localhost only — never `0.0.0.0`, never expose it (ADR 0006).
-- **Frontend:** Vue 3 + TypeScript + Vuetify 3 + Vue Router + `@tanstack/vue-query`. No Tailwind, no Pinia. Server state belongs in the query cache; ephemeral UI state in composables. Relative `/api` URLs (Vite proxy in dev).
+- **Frontend:** Vue 3 + TypeScript + Vuetify 3 + Vue Router + `@tanstack/vue-query`. No Tailwind, no Pinia. Server state belongs in the query cache; ephemeral UI state in composables. Relative `/api/v1` URLs go through the typed client in `frontend/src/api/` (Vite proxies `/api` to `:8000` in dev), which parses the ADR 0015 error envelope into `ApiError`/`formatApiError`. Shared states live in `frontend/src/components/`; mutations use `useApiMutation`/`useNotifications` so envelope messages surface in the snackbar. Flat ESLint + Prettier match docs formatting (`tabWidth: 4`, `printWidth: 160`, no trailing commas); tests mock `fetch` (no network).
 - **Users:** one seeded local `User` node. Services take a user id parameter instead of hardcoding "local", so multi-user auth stays additive (ADR 0006).
 - **ADR process:** significant or expensive-to-reverse decision → new ADR in `docs/adr/` using the template in ADR 0001 (title, status, date, context, decision, consequences), next number, add to `docs/adr/index.md`. Never rewrite an accepted ADR; supersede it. Update `docs/architecture.md` when the design changes. Small, reversible choices are not ADRs. The ADR sidebar is generated from the files.
 - **Docs site:** the Markdown files in `docs/` are both the repository docs and the VitePress pages (English only). New pages go in `guide/`, `operations/` or `development/` and get an entry in the matching sidebar in `docs/.vitepress/config.mts`. Use relative links ending in `.md`; fenced `mermaid` blocks render as diagrams. `docs/architecture.md`, ADRs and this file stay canonical — operations pages hold how-to and link back rather than duplicating.
@@ -133,6 +136,7 @@ Local ports: SPA 5173, docs 5174, API 8000, Neo4j 7687 bolt / 7474 browser, GROB
 | New embedding model or modality | ADR 0009/0010 + space registry config + backfill job |
 | New API endpoint | `backend/app/api/`, schema under `/api/v1` |
 | New page or feature | `frontend/src/pages/` or `frontend/src/features/` + router + API hook |
+| New shared frontend UI component | `frontend/src/components/` |
 | New user/operator/contributor docs page | `docs/guide/`, `docs/operations/` or `docs/development/` + sidebar in `docs/.vitepress/config.mts` |
 | New dependency service | `infra/compose.yaml` (Podman), `.env.example`, ADR if it changes architecture |
 

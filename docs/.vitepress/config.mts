@@ -57,6 +57,7 @@ const developmentSidebar = [
         text: "Development",
         items: [
             { text: "Overview", link: "/development/" },
+            { text: "Frontend", link: "/development/frontend" },
             { text: "Retrieval evaluation", link: "/development/retrieval-evaluation" },
             { text: "Working on these docs", link: "/development/docs" }
         ]
