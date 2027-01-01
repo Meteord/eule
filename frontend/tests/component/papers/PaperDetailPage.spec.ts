@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import PaperDetailPage from "@/pages/PaperDetailPage.vue";
 import { useNotifications } from "@/composables/useNotifications";
 import { errorEnvelope, mockResponse, stubFetch } from "../../helpers/fetch";
-import { CATEGORIES, CITATION_ITEM, citationList, FIGURE, NOTE, noteList, OUTLINE, PAPER, relatedList, SECTION } from "../../helpers/fixtures";
+import { CATEGORIES, CITATION_ITEM, citationList, FIGURE, makeSection, NOTE, noteList, OUTLINE, PAPER, relatedList, SECTION } from "../../helpers/fixtures";
 import type { Paper } from "@/api/types";
 import { createTestRouter, mountWithPlugins } from "../../helpers/mount";
 
@@ -32,7 +32,16 @@ function createPaperFetch(overrides: Record<string, Handler> = {}) {
             case "GET /api/v1/sections/s1":
                 return mockResponse(SECTION);
             case "GET /api/v1/sections/s2":
-                return mockResponse({ ...SECTION, id: "s2", title: "Methods", kind: "methods", order: 1, text: "Methods paragraph." });
+                return mockResponse(
+                    makeSection({
+                        id: "s2",
+                        title: "Methods",
+                        kind: "methods",
+                        order: 1,
+                        text: "Methods paragraph.",
+                        chunks: [{ id: "ch-m1", order: 0, text: "Methods paragraph.", token_count: 2, char_start: 0, char_end: 18 }]
+                    })
+                );
             case "GET /api/v1/figures/f1":
                 return mockResponse(FIGURE);
             case "GET /api/v1/figures/f1/image":
@@ -245,8 +254,24 @@ describe("PaperDetailPage mutations and PDF", () => {
 describe("PaperDetailPage reader", () => {
     it("loads outline and default section text, switches sections and renders plain text", async () => {
         createPaperFetch({
-            "GET /api/v1/sections/s1": () => mockResponse({ ...SECTION, text: "<b>raw markup</b>\n\nSecond paragraph." }),
-            "GET /api/v1/sections/s2": () => mockResponse({ ...SECTION, id: "s2", title: "Methods", kind: "methods", order: 1, text: "Methods paragraph." })
+            "GET /api/v1/sections/s1": () =>
+                mockResponse(
+                    makeSection({
+                        text: "<b>raw markup</b>\n\nSecond paragraph.",
+                        chunks: [{ id: "ch1", order: 0, text: "<b>raw markup</b>", token_count: 2, char_start: 0, char_end: 17 }]
+                    })
+                ),
+            "GET /api/v1/sections/s2": () =>
+                mockResponse(
+                    makeSection({
+                        id: "s2",
+                        title: "Methods",
+                        kind: "methods",
+                        order: 1,
+                        text: "Methods paragraph.",
+                        chunks: [{ id: "ch-m1", order: 0, text: "Methods paragraph.", token_count: 2, char_start: 0, char_end: 18 }]
+                    })
+                )
         });
         const router = createTestRouter("/papers/p1");
         const wrapper = await mountWithPlugins(PaperDetailPage, { router, props: { id: "p1" }, stubs: { teleport: true } });
@@ -258,6 +283,22 @@ describe("PaperDetailPage reader", () => {
         await wrapper.find('[data-testid="outline-section-s2"]').trigger("click");
         await vi.waitFor(() => expect(router.currentRoute.value.query.section).toBe("s2"));
         await vi.waitFor(() => expect(wrapper.text()).toContain("Methods paragraph."));
+    });
+
+    it("switches to the chunks view and resets to text when another section is selected", async () => {
+        createPaperFetch();
+        const router = createTestRouter("/papers/p1");
+        const wrapper = await mountWithPlugins(PaperDetailPage, { router, props: { id: "p1" }, stubs: { teleport: true } });
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="section-view-toggle"]').exists()).toBe(true));
+
+        await wrapper.find('[data-testid="section-view-chunks"]').trigger("click");
+        await vi.waitFor(() => expect(wrapper.findAll('[data-testid="chunk-card"]')).toHaveLength(2));
+        expect(wrapper.find('[data-testid="section-text"]').exists()).toBe(false);
+
+        await wrapper.find('[data-testid="outline-section-s2"]').trigger("click");
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Methods paragraph."));
+        expect(wrapper.find('[data-testid="section-text"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="section-chunks"]').exists()).toBe(false);
     });
 
     it("shows section errors with a retry path", async () => {
