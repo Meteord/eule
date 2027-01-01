@@ -326,6 +326,7 @@ The environment variable reference lives in [Configuration](operations/configura
 - Reranking and query expansion (evaluated tune-ups for anchors; ADR 0020–0022).
 - Multi-turn `/ask` conversations and the Personalized PageRank walk variant.
 - Image-example search and page-image embeddings.
+- Figure-to-section association for exact inline figure placement: current outline uses ordered paper-level anchors; options and recommendation are in [ADR 0024](adr/0024-figure-section-association.md).
 - Graph visualization UI.
 - Containerization and cloud deployment.
 - CI pipeline (lint, tests, retrieval evaluation).
