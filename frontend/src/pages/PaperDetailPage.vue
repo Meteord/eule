@@ -1,14 +1,259 @@
 <script setup lang="ts">
-defineProps<{ id: string }>();
+import { computed, ref, watch } from "vue";
+import { formatApiError, isNotFound } from "@/api/client";
+import ErrorState from "@/components/ErrorState.vue";
+import LoadingState from "@/components/LoadingState.vue";
+import CitationList from "@/features/content/components/CitationList.vue";
+import FigureDialog from "@/features/content/components/FigureDialog.vue";
+import PaperReader from "@/features/content/components/PaperReader.vue";
+import { usePaperCitationsQuery, usePaperReferencesQuery, useSectionQuery } from "@/features/content/hooks";
+import PaperHeader from "@/features/papers/components/PaperHeader.vue";
+import PaperMetadataEditDialog from "@/features/papers/components/PaperMetadataEditDialog.vue";
+import PaperNotesPreview from "@/features/papers/components/PaperNotesPreview.vue";
+import RelatedPaperList from "@/features/papers/components/RelatedPaperList.vue";
+import { usePaperUrlState, type PaperTab } from "@/features/papers/composables/usePaperUrlState";
+import { usePaperNotesQuery, usePaperOutlineQuery, usePaperQuery, usePaperRatingMutation, usePaperRelatedQuery } from "@/features/papers/hooks";
+import { useCategoriesQuery } from "@/features/categories/hooks";
+
+const props = defineProps<{ id: string }>();
+
+const paperQuery = usePaperQuery(() => props.id);
+const categoriesQuery = useCategoriesQuery();
+const { state, setTab, setSection, setFigure } = usePaperUrlState();
+
+const paper = computed(() => paperQuery.data.value ?? null);
+const paperError = computed(() => paperQuery.error.value);
+const paperLoaded = computed(() => paperQuery.isSuccess.value && paper.value !== null);
+const categories = computed(() => categoriesQuery.data.value?.items ?? []);
+const paperNotFound = computed(() => isNotFound(paperError.value));
+
+const outlineQuery = usePaperOutlineQuery(
+    () => props.id,
+    computed(() => paperLoaded.value)
+);
+const outline = computed(() => outlineQuery.data.value ?? null);
+const activeSectionId = computed<string | null>(() => {
+    if (state.value.section) return state.value.section;
+    return outline.value?.sections[0]?.id ?? null;
+});
+const sectionQuery = useSectionQuery(
+    activeSectionId,
+    computed(() => paperLoaded.value && activeSectionId.value !== null)
+);
+
+const previewPage = { limit: 5, offset: 0 };
+const notesPreviewQuery = usePaperNotesQuery(
+    () => props.id,
+    previewPage,
+    computed(() => paperLoaded.value)
+);
+const notesTotal = computed<number | null>(() => notesPreviewQuery.data.value?.total ?? null);
+
+const referencesOffset = ref(0);
+const citationsOffset = ref(0);
+const relatedOffset = ref(0);
+const notesOffset = ref(0);
+const referencesLimit = 20;
+const citationsLimit = 20;
+const relatedLimit = 10;
+const notesLimit = 20;
+
+const referencesPage = computed(() => ({ limit: referencesLimit, offset: referencesOffset.value }));
+const citationsPage = computed(() => ({ limit: citationsLimit, offset: citationsOffset.value }));
+const relatedPage = computed(() => ({ limit: relatedLimit, offset: relatedOffset.value }));
+const notesPage = computed(() => ({ limit: notesLimit, offset: notesOffset.value }));
+
+watch([() => props.id, () => state.value.tab], () => {
+    referencesOffset.value = 0;
+    citationsOffset.value = 0;
+    relatedOffset.value = 0;
+    notesOffset.value = 0;
+});
+
+const referencesQuery = usePaperReferencesQuery(
+    () => props.id,
+    referencesPage,
+    computed(() => paperLoaded.value && state.value.tab === "references")
+);
+const citationsQuery = usePaperCitationsQuery(
+    () => props.id,
+    citationsPage,
+    computed(() => paperLoaded.value && state.value.tab === "citations")
+);
+const relatedQuery = usePaperRelatedQuery(
+    () => props.id,
+    relatedPage,
+    computed(() => paperLoaded.value && state.value.tab === "related")
+);
+const notesQuery = usePaperNotesQuery(
+    () => props.id,
+    notesPage,
+    computed(() => paperLoaded.value && state.value.tab === "notes")
+);
+const ratingMutation = usePaperRatingMutation(() => props.id);
+
+const editOpen = ref(false);
+
+async function setRating(value: 1 | 2 | 3 | 4 | 5) {
+    try {
+        await ratingMutation.mutateAsync(value);
+    } catch {
+        // API errors are surfaced in the snackbar by useApiMutation; keep the previous rating.
+    }
+}
+
+function selectTab(tab: unknown) {
+    if (typeof tab === "string") void setTab(tab as PaperTab);
+}
+
+function setReferencesPage(offset: number) {
+    referencesOffset.value = offset;
+}
+
+function setCitationsPage(offset: number) {
+    citationsOffset.value = offset;
+}
+
+function setRelatedPage(offset: number) {
+    relatedOffset.value = offset;
+}
+
+function setNotesPage(offset: number) {
+    notesOffset.value = offset;
+}
+
+function outlineLoading() {
+    return outlineQuery.isLoading.value;
+}
+
+function sectionLoading() {
+    return activeSectionId.value !== null && sectionQuery.isLoading.value;
+}
+
+const outlineError = computed(() => (outlineQuery.isError.value ? outlineQuery.error.value : null));
+const sectionError = computed(() => (sectionQuery.isError.value ? sectionQuery.error.value : null));
+const referencesError = computed(() => (referencesQuery.isError.value ? referencesQuery.error.value : null));
+const citationsError = computed(() => (citationsQuery.isError.value ? citationsQuery.error.value : null));
+const relatedError = computed(() => (relatedQuery.isError.value ? relatedQuery.error.value : null));
+const notesError = computed(() => (notesQuery.isError.value ? notesQuery.error.value : null));
 </script>
 
 <template>
     <section>
-        <h1 class="text-h4 mb-2">Paper</h1>
-        <p class="text-medium-emphasis">
-            Paper ID: <code>{{ id }}</code>
-        </p>
-        <p class="mb-4">The reader, metadata editing, notes and citations arrive in #71.</p>
-        <v-btn variant="text" :to="{ name: 'search' }">Back to Search</v-btn>
+        <div class="mb-3">
+            <v-btn variant="text" prepend-icon="mdi-arrow-left" :to="{ name: 'search' }">Back to search</v-btn>
+        </div>
+
+        <LoadingState v-if="paperQuery.isLoading.value" label="Loading paper..." />
+
+        <div v-else-if="paperNotFound" data-testid="paper-not-found">
+            <h1 class="text-h5 mb-2">Paper not found</h1>
+            <v-alert type="error" variant="tonal" class="mb-3">{{ formatApiError(paperError) }}</v-alert>
+            <p class="text-body-2 text-medium-emphasis">
+                Paper ID: <code>{{ id }}</code>
+            </p>
+            <v-btn color="primary" :to="{ name: 'search' }">Back to search</v-btn>
+        </div>
+
+        <div v-else-if="paperQuery.isError.value">
+            <ErrorState :error="paperError" title="Could not load paper" retryable @retry="paperQuery.refetch()" />
+            <v-btn variant="text" class="mt-3" :to="{ name: 'search' }">Back to search</v-btn>
+        </div>
+
+        <template v-else-if="paper">
+            <PaperHeader :paper="paper" :categories="categories" :rating-pending="ratingMutation.isPending.value" @rate="setRating" @edit="editOpen = true" />
+
+            <v-tabs :model-value="state.tab" class="mb-4" @update:model-value="selectTab">
+                <v-tab value="reader" data-testid="tab-reader">Reader</v-tab>
+                <v-tab value="references" data-testid="tab-references">References</v-tab>
+                <v-tab value="citations" data-testid="tab-citations">Citations</v-tab>
+                <v-tab value="related" data-testid="tab-related">Related</v-tab>
+                <v-tab value="notes" data-testid="tab-notes">
+                    Notes
+                    <v-chip v-if="notesTotal !== null" size="x-small" class="ml-2" data-testid="notes-count">{{ notesTotal }}</v-chip>
+                </v-tab>
+            </v-tabs>
+
+            <div v-if="state.tab === 'reader'" data-testid="tab-panel-reader">
+                <PaperReader
+                    :outline="outline"
+                    :outline-loading="outlineLoading()"
+                    :outline-error="outlineError"
+                    :active-section-id="activeSectionId"
+                    :section="sectionQuery.data.value ?? null"
+                    :section-loading="sectionLoading()"
+                    :section-error="sectionError"
+                    @retry-outline="outlineQuery.refetch()"
+                    @select-section="sectionId => setSection(sectionId)"
+                    @retry-section="sectionQuery.refetch()"
+                    @open-figure="figureId => setFigure(figureId)"
+                />
+            </div>
+
+            <div v-else-if="state.tab === 'references'" data-testid="tab-panel-references">
+                <CitationList
+                    title="References"
+                    :items="referencesQuery.data.value?.items ?? []"
+                    :total="referencesQuery.data.value?.total ?? 0"
+                    :limit="referencesQuery.data.value?.limit ?? referencesLimit"
+                    :offset="referencesQuery.data.value?.offset ?? referencesOffset"
+                    :loading="referencesQuery.isLoading.value"
+                    :fetching="referencesQuery.isFetching.value"
+                    :error="referencesError"
+                    empty-title="No references found"
+                    @retry="referencesQuery.refetch()"
+                    @page="setReferencesPage"
+                />
+            </div>
+
+            <div v-else-if="state.tab === 'citations'" data-testid="tab-panel-citations">
+                <CitationList
+                    title="Citations"
+                    :items="citationsQuery.data.value?.items ?? []"
+                    :total="citationsQuery.data.value?.total ?? 0"
+                    :limit="citationsQuery.data.value?.limit ?? citationsLimit"
+                    :offset="citationsQuery.data.value?.offset ?? citationsOffset"
+                    :loading="citationsQuery.isLoading.value"
+                    :fetching="citationsQuery.isFetching.value"
+                    :error="citationsError"
+                    empty-title="No citations found"
+                    @retry="citationsQuery.refetch()"
+                    @page="setCitationsPage"
+                />
+            </div>
+
+            <div v-else-if="state.tab === 'related'" data-testid="tab-panel-related">
+                <RelatedPaperList
+                    :items="relatedQuery.data.value?.items ?? []"
+                    :total="relatedQuery.data.value?.total ?? 0"
+                    :limit="relatedQuery.data.value?.limit ?? relatedLimit"
+                    :offset="relatedQuery.data.value?.offset ?? relatedOffset"
+                    :loading="relatedQuery.isLoading.value"
+                    :fetching="relatedQuery.isFetching.value"
+                    :error="relatedError"
+                    @retry="relatedQuery.refetch()"
+                    @page="setRelatedPage"
+                />
+            </div>
+
+            <div v-else-if="state.tab === 'notes'" data-testid="tab-panel-notes">
+                <PaperNotesPreview
+                    :items="notesQuery.data.value?.items ?? []"
+                    :total="notesQuery.data.value?.total ?? 0"
+                    :limit="notesQuery.data.value?.limit ?? notesLimit"
+                    :offset="notesQuery.data.value?.offset ?? notesOffset"
+                    :categories="categories"
+                    :loading="notesQuery.isLoading.value"
+                    :fetching="notesQuery.isFetching.value"
+                    :error="notesError"
+                    @retry="notesQuery.refetch()"
+                    @page="setNotesPage"
+                />
+            </div>
+
+            <PaperMetadataEditDialog v-model="editOpen" :paper="paper" />
+
+            <FigureDialog :figure-id="state.figure" @close="setFigure(null)" />
+        </template>
     </section>
 </template>

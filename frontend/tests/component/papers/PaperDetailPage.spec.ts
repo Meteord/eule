@@ -1,0 +1,395 @@
+import { describe, expect, it, vi } from "vitest";
+import PaperDetailPage from "@/pages/PaperDetailPage.vue";
+import { useNotifications } from "@/composables/useNotifications";
+import { errorEnvelope, mockResponse, stubFetch } from "../../helpers/fetch";
+import { CATEGORIES, CITATION_ITEM, citationList, FIGURE, NOTE, noteList, OUTLINE, PAPER, relatedList, SECTION } from "../../helpers/fixtures";
+import type { Paper } from "@/api/types";
+import { createTestRouter, mountWithPlugins } from "../../helpers/mount";
+
+type Handler = (url: URL, init?: RequestInit) => Response | Promise<Response>;
+
+function parseUrl(raw: string): URL {
+    return new URL(raw, "http://localhost");
+}
+
+function imageResponse() {
+    return mockResponse(undefined, { contentType: "image/png", blob: new Blob(["image"], { type: "image/png" }) });
+}
+
+function createPaperFetch(overrides: Record<string, Handler> = {}) {
+    return stubFetch((rawUrl, init = {}) => {
+        const url = parseUrl(rawUrl);
+        const method = (init.method ?? "GET").toUpperCase();
+        const key = `${method} ${url.pathname}`;
+        if (overrides[key]) return overrides[key](url, init);
+        switch (key) {
+            case "GET /api/v1/papers/p1":
+                return mockResponse(PAPER);
+            case "GET /api/v1/categories":
+                return mockResponse(CATEGORIES);
+            case "GET /api/v1/papers/p1/outline":
+                return mockResponse(OUTLINE);
+            case "GET /api/v1/sections/s1":
+                return mockResponse(SECTION);
+            case "GET /api/v1/sections/s2":
+                return mockResponse({ ...SECTION, id: "s2", title: "Methods", kind: "methods", order: 1, text: "Methods paragraph." });
+            case "GET /api/v1/figures/f1":
+                return mockResponse(FIGURE);
+            case "GET /api/v1/figures/f1/image":
+                return imageResponse();
+            case "GET /api/v1/notes": {
+                const limit = Number(url.searchParams.get("limit") ?? "5");
+                return mockResponse(noteList({ limit, offset: Number(url.searchParams.get("offset") ?? "0") }));
+            }
+            case "GET /api/v1/papers/p1/references":
+                return mockResponse(
+                    citationList({ limit: Number(url.searchParams.get("limit") ?? "20"), offset: Number(url.searchParams.get("offset") ?? "0") })
+                );
+            case "GET /api/v1/papers/p1/citations":
+                return mockResponse(
+                    citationList({
+                        items: [{ ...CITATION_ITEM, paper_id: "p4", title: "Citing Paper" }],
+                        limit: Number(url.searchParams.get("limit") ?? "20"),
+                        offset: Number(url.searchParams.get("offset") ?? "0"),
+                        total: 1
+                    })
+                );
+            case "GET /api/v1/papers/p1/related":
+                return mockResponse(relatedList());
+            case "PUT /api/v1/papers/p1/rating":
+                return mockResponse({ relevance: 4, created_at: "2026-01-01T00:00:00Z" });
+            case "HEAD /api/v1/papers/p1/pdf":
+                return mockResponse(undefined, { status: 200, contentType: "application/pdf" });
+            default:
+                return errorEnvelope(404, "not_found", "Not found");
+        }
+    });
+}
+
+async function mountPaper(path = "/papers/p1", extraStubs = true) {
+    const router = createTestRouter(path);
+    return mountWithPlugins(PaperDetailPage, {
+        router,
+        props: { id: "p1" },
+        stubs: extraStubs ? { teleport: true } : undefined
+    });
+}
+
+describe("PaperDetailPage header and errors", () => {
+    it("renders metadata, abstract, identifiers, status and category chips", async () => {
+        createPaperFetch();
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Attention Is All You Need"));
+        expect(wrapper.text()).toContain("The Transformer architecture.");
+        expect(wrapper.text()).toContain("NeurIPS · 2017");
+        expect(wrapper.text()).toContain("10.1000/xyz");
+        expect(wrapper.text()).toContain("1706.03762");
+        expect(wrapper.text()).toContain("W123");
+        expect(wrapper.find('[data-testid="paper-status"]').text()).toContain("ready");
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="category-chips"]').text()).toContain("Machine Learning"));
+        expect(wrapper.find('[data-testid="paper-authors"]').exists()).toBe(false);
+    });
+
+    it("renders optional authors when the API provides them", async () => {
+        const withAuthors: Paper = {
+            ...PAPER,
+            authors: [
+                { id: "a1", name: "Ashish Vaswani", orcid: null, openalex_id: null },
+                { id: "a2", name: "Noam Shazeer", orcid: null, openalex_id: null }
+            ]
+        };
+        createPaperFetch({ "GET /api/v1/papers/p1": () => mockResponse(withAuthors) });
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Ashish Vaswani, Noam Shazeer"));
+    });
+
+    it("renders a readable not-found state without loading secondary endpoints", async () => {
+        const fetchMock = createPaperFetch({
+            "GET /api/v1/papers/p1": () => errorEnvelope(404, "not_found", "Paper not found", { id: "p1" })
+        });
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Paper not found"));
+        expect(wrapper.text()).toContain("p1");
+        const paths = fetchMock.mock.calls.map(([url]) => parseUrl(String(url)).pathname);
+        expect(paths.some(path => path.endsWith("/outline"))).toBe(false);
+        expect(paths.some(path => path.endsWith("/notes"))).toBe(false);
+        expect(wrapper.find('[data-testid="paper-not-found"] a, [data-testid="paper-not-found"] button').exists()).toBe(true);
+    });
+
+    it("shows a retryable error for failed paper loads", async () => {
+        let attempts = 0;
+        createPaperFetch({
+            "GET /api/v1/papers/p1": () => {
+                attempts += 1;
+                if (attempts === 1) return errorEnvelope(500, "blob_corrupt", "Stored content failed its integrity check");
+                return mockResponse(PAPER);
+            }
+        });
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Stored content failed its integrity check"));
+        const retry = wrapper.findAll("button").find(button => button.text().trim() === "Retry");
+        await retry!.trigger("click");
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Attention Is All You Need"));
+        expect(attempts).toBe(2);
+    });
+});
+
+describe("PaperDetailPage mutations and PDF", () => {
+    it("sets a rating via PUT and updates the displayed value", async () => {
+        const fetchMock = createPaperFetch();
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="rate-4"]').exists()).toBe(true));
+        await wrapper.find('[data-testid="rate-4"]').trigger("click");
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Rating: 4/5"));
+        const call = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+        expect(call?.[0]).toBe("/api/v1/papers/p1/rating");
+        expect(call?.[1]?.body).toBe(JSON.stringify({ relevance: 4 }));
+    });
+
+    it("surfaces rating errors and keeps the previous value", async () => {
+        createPaperFetch({
+            "PUT /api/v1/papers/p1/rating": () => errorEnvelope(422, "validation_error", "Relevance must be between 1 and 5")
+        });
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="rate-5"]').exists()).toBe(true));
+        await wrapper.find('[data-testid="rate-5"]').trigger("click");
+        await vi.waitFor(() => expect(useNotifications().state.current?.text).toBe("Relevance must be between 1 and 5"));
+        expect(wrapper.text()).toContain("Not rated");
+        expect(useNotifications().state.current?.color).toBe("error");
+    });
+
+    it("sends only changed fields and explicit null restores when saving metadata", async () => {
+        const manualPaper: Paper = { ...PAPER, manual_fields: ["venue", "year"] };
+        let patchBody: unknown;
+        createPaperFetch({
+            "GET /api/v1/papers/p1": () => mockResponse(manualPaper),
+            "PATCH /api/v1/papers/p1": (_url, init) => {
+                patchBody = JSON.parse(String(init?.body));
+                return mockResponse({ ...manualPaper, title: "Updated Title", venue: "Automatic venue", manual_fields: ["year"] });
+            }
+        });
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="edit-metadata"]').exists()).toBe(true));
+        await wrapper.find('[data-testid="edit-metadata"]').trigger("click");
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Edit metadata"));
+        expect(wrapper.text()).toContain("Manual");
+
+        const titleInput = wrapper.find('[data-testid="metadata-title"] input');
+        await titleInput.setValue("Updated Title");
+        await wrapper.find('[data-testid="restore-venue"]').trigger("click");
+        await wrapper.find('[data-testid="metadata-save"]').trigger("click");
+
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Updated Title"));
+        expect(patchBody).toEqual({ title: "Updated Title", venue: null });
+    });
+
+    it("keeps the metadata dialog open and shows mapped validation errors", async () => {
+        createPaperFetch({
+            "PATCH /api/v1/papers/p1": () =>
+                errorEnvelope(422, "validation_error", "Request validation failed", {
+                    errors: [{ loc: ["body", "title"], msg: "String should have at least 1 character" }]
+                })
+        });
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="edit-metadata"]').exists()).toBe(true));
+        await wrapper.find('[data-testid="edit-metadata"]').trigger("click");
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="metadata-title"] input').exists()).toBe(true));
+        await wrapper.find('[data-testid="metadata-title"] input').setValue("Changed Title");
+        await wrapper.find('[data-testid="metadata-save"]').trigger("click");
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Request validation failed"));
+        expect(wrapper.text()).toContain("String should have at least 1 character");
+        expect(wrapper.find('[data-testid="metadata-save"]').exists()).toBe(true);
+    });
+
+    it("renders the PDF link only after a successful HEAD and never renders blob keys", async () => {
+        const fetchMock = createPaperFetch();
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Open PDF"));
+        const link = wrapper.findAll("a").find(anchor => anchor.text().includes("Open PDF"));
+        expect(link?.attributes("href")).toBe("/api/v1/papers/p1/pdf");
+        expect(link?.attributes("target")).toBe("_blank");
+        expect(link?.attributes("rel")).toContain("noopener");
+        expect(fetchMock.mock.calls.some(([url, init]) => String(url) === "/api/v1/papers/p1/pdf" && init?.method === "HEAD")).toBe(true);
+        expect(wrapper.text()).not.toContain("pdf_blob");
+    });
+
+    it("disables PDF access when has_pdf is false", async () => {
+        const fetchMock = createPaperFetch({
+            "GET /api/v1/papers/p1": () => mockResponse({ ...PAPER, has_pdf: false })
+        });
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.text()).toContain("No PDF available"));
+        expect(fetchMock.mock.calls.some(([, init]) => init?.method === "HEAD")).toBe(false);
+        const button = wrapper.findAll("button").find(candidate => candidate.text().includes("No PDF available"));
+        expect(button?.attributes("disabled")).toBeDefined();
+    });
+
+    it("shows PDF HEAD blob errors with a retry path", async () => {
+        let attempts = 0;
+        createPaperFetch({
+            "HEAD /api/v1/papers/p1/pdf": () => {
+                attempts += 1;
+                if (attempts === 1) return errorEnvelope(502, "blob_store_error", "Blob storage read failed");
+                return mockResponse(undefined, { status: 200, contentType: "application/pdf" });
+            }
+        });
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Blob storage read failed"));
+        const retry = wrapper.findAll("button").find(button => button.text().trim() === "Retry");
+        await retry!.trigger("click");
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Open PDF"));
+        expect(attempts).toBe(2);
+    });
+});
+
+describe("PaperDetailPage reader", () => {
+    it("loads outline and default section text, switches sections and renders plain text", async () => {
+        createPaperFetch({
+            "GET /api/v1/sections/s1": () => mockResponse({ ...SECTION, text: "<b>raw markup</b>\n\nSecond paragraph." }),
+            "GET /api/v1/sections/s2": () => mockResponse({ ...SECTION, id: "s2", title: "Methods", kind: "methods", order: 1, text: "Methods paragraph." })
+        });
+        const router = createTestRouter("/papers/p1");
+        const wrapper = await mountWithPlugins(PaperDetailPage, { router, props: { id: "p1" }, stubs: { teleport: true } });
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Introduction"));
+        await vi.waitFor(() => expect(wrapper.text()).toContain("<b>raw markup</b>"));
+        expect(wrapper.find('[data-testid="section-content"] b').exists()).toBe(false);
+        expect(wrapper.text()).toContain("Second paragraph.");
+
+        await wrapper.find('[data-testid="outline-section-s2"]').trigger("click");
+        await vi.waitFor(() => expect(router.currentRoute.value.query.section).toBe("s2"));
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Methods paragraph."));
+    });
+
+    it("shows section errors with a retry path", async () => {
+        let sectionAttempts = 0;
+        createPaperFetch({
+            "GET /api/v1/sections/s1": () => {
+                sectionAttempts += 1;
+                if (sectionAttempts === 1) return errorEnvelope(404, "not_found", "Section not found");
+                return mockResponse(SECTION);
+            }
+        });
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Section not found"));
+        const retry = wrapper.findAll("button").find(button => button.text().trim() === "Retry");
+        await retry!.trigger("click");
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Transformers changed natural language processing."));
+        expect(sectionAttempts).toBe(2);
+    });
+
+    it("renders ordered figure anchors and opens/closes the figure dialog from the URL", async () => {
+        const fetchMock = createPaperFetch();
+        const router = createTestRouter("/papers/p1");
+        const wrapper = await mountWithPlugins(PaperDetailPage, { router, props: { id: "p1" }, stubs: { teleport: true } });
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="figure-anchor-f1"]').exists()).toBe(true));
+        expect(wrapper.text()).toContain("Transformer architecture");
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="figure-anchor-f1"] img').exists()).toBe(true));
+
+        await wrapper.find('[data-testid="figure-anchor-f1"]').trigger("click");
+        await vi.waitFor(() => expect(router.currentRoute.value.query.figure).toBe("f1"));
+        await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === "/api/v1/figures/f1")).toBe(true));
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Encoder Decoder"));
+        const closeButton = wrapper.findAll("button").find(button => button.text().trim() === "Close");
+        await closeButton!.trigger("click");
+        await vi.waitFor(() => expect(router.currentRoute.value.query.figure).toBeUndefined());
+    });
+});
+
+describe("PaperDetailPage tabs", () => {
+    it("loads references and citations with provenance, links and pagination", async () => {
+        const fetchMock = createPaperFetch({
+            "GET /api/v1/papers/p1/references": url =>
+                mockResponse(
+                    citationList({
+                        limit: 20,
+                        offset: Number(url.searchParams.get("offset") ?? "0"),
+                        total: 25
+                    })
+                ),
+            "GET /api/v1/papers/p1/citations": () =>
+                mockResponse(citationList({ items: [{ ...CITATION_ITEM, paper_id: "p4", title: "Citing Paper", source: "manual" }], total: 1 }))
+        });
+        const router = createTestRouter("/papers/p1");
+        const wrapper = await mountWithPlugins(PaperDetailPage, { router, props: { id: "p1" }, stubs: { teleport: true } });
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="tab-references"]').exists()).toBe(true));
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/references"))).toBe(false);
+
+        await wrapper.find('[data-testid="tab-references"]').trigger("click");
+        await vi.waitFor(() => expect(router.currentRoute.value.query.tab).toBe("references"));
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Cited Paper"));
+        expect(wrapper.text()).toContain("Manually Linked Paper");
+        expect(wrapper.text()).toContain("parsed");
+        expect(wrapper.text()).toContain("manual");
+        expect(wrapper.text()).toContain("as shown in [12]");
+        expect(wrapper.findAll("a").some(link => link.attributes("href") === "/papers/p2")).toBe(true);
+        expect(wrapper.text()).toContain("1–20 of 25");
+
+        const nextButton = wrapper.findAll("button").find(button => button.text().trim() === "Next");
+        await nextButton!.trigger("click");
+        await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/references?limit=20&offset=20"))).toBe(true));
+
+        await wrapper.find('[data-testid="tab-citations"]').trigger("click");
+        await vi.waitFor(() => expect(router.currentRoute.value.query.tab).toBe("citations"));
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Citing Paper"));
+        expect(wrapper.findAll("a").some(link => link.attributes("href") === "/papers/p4")).toBe(true);
+    });
+
+    it("renders related papers with reasons", async () => {
+        createPaperFetch({
+            "GET /api/v1/papers/p1/related": () =>
+                mockResponse(
+                    relatedList({
+                        items: [
+                            {
+                                id: "p9",
+                                title: "Related Paper",
+                                year: 2019,
+                                venue: "ICLR",
+                                score: 0.7,
+                                reasons: [
+                                    { type: "citation", description: "Shares citation", detail: "both cite p4" },
+                                    { type: "category", description: "Same category", detail: null }
+                                ]
+                            }
+                        ]
+                    })
+                )
+        });
+        const router = createTestRouter("/papers/p1?tab=related");
+        const wrapper = await mountWithPlugins(PaperDetailPage, { router, props: { id: "p1" }, stubs: { teleport: true } });
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Related Paper"));
+        expect(wrapper.text()).toContain("Shares citation");
+        expect(wrapper.text()).toContain("both cite p4");
+        expect(wrapper.text()).toContain("Same category");
+        expect(wrapper.findAll("a").some(link => link.attributes("href") === "/papers/p9")).toBe(true);
+    });
+
+    it("shows the notes count badge and paginated notes preview", async () => {
+        const fetchMock = createPaperFetch({
+            "GET /api/v1/notes": url => {
+                const limit = Number(url.searchParams.get("limit") ?? "5");
+                return mockResponse(
+                    noteList({
+                        limit,
+                        offset: Number(url.searchParams.get("offset") ?? "0"),
+                        total: 3,
+                        items: [{ ...NOTE, detached_from_type: "section", detached_from_label: "Old section" }]
+                    })
+                );
+            }
+        });
+        const router = createTestRouter("/papers/p1");
+        const wrapper = await mountWithPlugins(PaperDetailPage, { router, props: { id: "p1" }, stubs: { teleport: true } });
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="notes-count"]').text()).toBe("3"));
+        const previewCall = fetchMock.mock.calls.find(([url]) => String(url).startsWith("/api/v1/notes"));
+        expect(previewCall?.[0]).toContain("parent=paper%3Ap1");
+        expect(previewCall?.[0]).toContain("limit=5");
+
+        await wrapper.find('[data-testid="tab-notes"]').trigger("click");
+        await vi.waitFor(() => expect(router.currentRoute.value.query.tab).toBe("notes"));
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Attention note"));
+        expect(wrapper.text()).toContain("This is a long note body about attention and transformers.");
+        expect(wrapper.text()).toContain("Detached from section: Old section");
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes("limit=20") && String(url).includes("offset=0"))).toBe(true);
+    });
+});

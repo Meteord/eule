@@ -1,3 +1,5 @@
+import type { SearchParams, SearchResponse } from "./types";
+
 export const API_BASE = "/api/v1";
 
 export type QueryValue = string | number | boolean | null | undefined | readonly (string | number | boolean)[];
@@ -43,6 +45,39 @@ export function formatApiError(error: unknown): string {
 
 export function apiUrl(path: string): string {
     return `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+export interface ValidationIssue {
+    loc: (string | number)[];
+    msg: string;
+    type?: string;
+}
+
+export function getValidationErrors(error: unknown): ValidationIssue[] {
+    if (!isApiError(error)) return [];
+    const raw = error.details.errors;
+    if (!Array.isArray(raw)) return [];
+    const issues: ValidationIssue[] = [];
+    for (const item of raw) {
+        if (typeof item !== "object" || item === null) continue;
+        const record = item as Record<string, unknown>;
+        if (typeof record.msg !== "string") continue;
+        const loc = Array.isArray(record.loc) ? record.loc.filter((part): part is string | number => typeof part === "string" || typeof part === "number") : [];
+        issues.push({ loc, msg: record.msg, type: typeof record.type === "string" ? record.type : undefined });
+    }
+    return issues;
+}
+
+export function getFieldErrors(error: unknown): Record<string, string[]> {
+    const result: Record<string, string[]> = {};
+    for (const issue of getValidationErrors(error)) {
+        const last = issue.loc[issue.loc.length - 1];
+        if (typeof last !== "string") continue;
+        const field = last === "value_error" ? String(issue.loc[issue.loc.length - 2] ?? "") : last;
+        if (!field) continue;
+        (result[field] ??= []).push(issue.msg);
+    }
+    return result;
 }
 
 export function buildSearchParams(query?: QueryParams): URLSearchParams {
@@ -160,3 +195,52 @@ export const api = {
         return request<void>("DELETE", path, undefined, options);
     }
 };
+
+export function search(params: SearchParams, signal?: AbortSignal): Promise<SearchResponse> {
+    return api.get<SearchResponse>("/search", { query: params, signal });
+}
+
+export async function headPaperPdf(id: string, signal?: AbortSignal): Promise<void> {
+    let response: Response;
+    try {
+        response = await fetch(apiUrl(`/papers/${encodeURIComponent(id)}/pdf`), {
+            method: "HEAD",
+            headers: { Accept: "application/pdf" },
+            signal,
+            credentials: "same-origin"
+        });
+    } catch (error) {
+        if (isAbortError(error)) throw error;
+        throw new ApiError(0, "network_error", "Could not reach the Eule API. Is the backend running on localhost:8000?", {}, { cause: error });
+    }
+    if (!response.ok) {
+        throw await parseErrorResponse(response);
+    }
+}
+
+export function isContentUrl(url: string): boolean {
+    return (
+        typeof url === "string" && url.startsWith(`${API_BASE}/`) && !url.startsWith("//") && !url.includes("\\") && !url.includes("..") && !/[\r\n]/.test(url)
+    );
+}
+
+export async function fetchContentBlob(url: string, signal?: AbortSignal): Promise<Blob> {
+    if (!isContentUrl(url)) {
+        throw new ApiError(400, "invalid_content_url", "Content URL is not a valid Eule API content endpoint");
+    }
+    let response: Response;
+    try {
+        response = await fetch(url, {
+            headers: { Accept: "image/*,application/octet-stream" },
+            signal,
+            credentials: "same-origin"
+        });
+    } catch (error) {
+        if (isAbortError(error)) throw error;
+        throw new ApiError(0, "network_error", "Could not reach the Eule API. Is the backend running on localhost:8000?", {}, { cause: error });
+    }
+    if (!response.ok) {
+        throw await parseErrorResponse(response);
+    }
+    return response.blob();
+}

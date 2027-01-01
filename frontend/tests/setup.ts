@@ -34,6 +34,18 @@ Object.defineProperty(window, "scrollTo", {
     value: noop
 });
 
+Object.defineProperty(URL, "createObjectURL", {
+    writable: true,
+    configurable: true,
+    value: () => "blob:mock-url"
+});
+
+Object.defineProperty(URL, "revokeObjectURL", {
+    writable: true,
+    configurable: true,
+    value: () => {}
+});
+
 if (!("visualViewport" in window)) {
     Object.defineProperty(window, "visualViewport", {
         writable: true,

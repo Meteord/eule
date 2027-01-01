@@ -31,19 +31,24 @@ frontend/
       ingest.ts, jobs.ts, papers.ts  request functions, job polling hook and jobPollInterval
     components/             shared LoadingState, ErrorState, EmptyState, PaperStatusChip
     composables/            useNotifications, useApiMutation
-    features/shell/         AppShell, AppSnackbar
-    features/ingest/        IngestForm, FileDropZone, JobProgressCard, PaperStatusList/Row, validation, job registry
-    pages/                  SearchPage, PaperDetailPage, IngestPage, CategoriesPage, NotFoundPage
+    features/
+      shell/                AppShell, AppSnackbar
+      ingest/               IngestForm, FileDropZone, JobProgressCard, PaperStatusList/Row, validation, job registry
+      categories/           category tree flattening and read-only queries
+      search/               URL state, infinite offset search hook and search controls/cards
+      papers/               paper detail hooks, mutations, URL state and metadata components
+      content/              reader, section/figure hooks, citations, related/list paging, images
+    pages/                  SearchPage, PaperDetailPage, IngestPage (implemented); CategoriesPage (placeholder); NotFoundPage
     plugins/vuetify.ts      theme palettes and component defaults
     router/                 routes.ts + history router
     styles/main.css         minimal global styles
   tests/
-    helpers/                mountWithPlugins, fetch mocking helpers
-    unit/                   client, hooks and useApiMutation specs
-    component/              states, AppShell and placeholder page specs
+    helpers/                mountWithPlugins, fetch mocking helpers and API fixtures
+    unit/                   client, hooks, URL state and useApiMutation specs
+    component/              search page, paper detail page, states, AppShell and placeholder specs
 ```
 
-Routes currently cover `/` (Search), `/papers/:id` (Paper detail), `/ingest` (Ingest), `/categories` (Categories) and a catch-all 404. Shared domain-neutral UI goes in `src/components/`; feature-specific components and composables go in `src/features/<domain>/`. Server-state hooks live in `src/api/hooks/` and the resource modules in `src/api/`; #71 and #73 add feature pages and hooks following the same conventions. The ingest feature keeps active job ids in a module-scoped registry (`src/features/ingest/useIngestJobs.ts`), polls them with Vue Query (`useJob`) using `jobPollInterval`, stops on terminal/404 states and invalidates paper queries when a job finishes.
+Routes currently cover `/` (Search), `/papers/:id` (Paper detail), `/ingest` (Ingest), `/categories` (Categories) and a catch-all 404. Shared domain-neutral UI goes in `src/components/`; feature-specific components, hooks and composables live in `src/features/<domain>/`. Server-state hooks for the shared papers/search/categories resources live in `src/api/hooks/` and the resource modules in `src/api/`; feature hooks (reader, notes, related, citations, mutations, content images) live alongside their feature. The ingest feature keeps active job ids in a module-scoped registry (`src/features/ingest/useIngestJobs.ts`), polls them with Vue Query (`useJob`) using `jobPollInterval`, stops on terminal/404 states and invalidates paper queries when a job finishes.
 
 ## Running locally
 
@@ -96,9 +101,15 @@ Resource hooks return Vue Query results and accept refs/getters for reactive par
 - `useSearch(params)` — `/search`; disabled until `q` is non-empty and reactive to filter changes.
 - `useCategories()`, `useCreateCategory()` — `/categories` tree and a minimal create mutation; `useCreateCategory` invalidates `queryKeys.categories.all` on success.
 
-Mutations go through `useApiMutation(options, { successMessage? })` from `src/composables/useApiMutation.ts`, which wraps `useMutation` and wires `onError` to `useNotifications().notifyError` (displaying `formatApiError`) plus an optional success snackbar, then calls any passed `onSuccess`/`onError`. `AppSnackbar.vue` renders the module-level notification state; `useNotifications` is shared ephemeral UI state in a composable, not a store. When adding a mutation in #71–#73, call `useApiMutation` (or a hook built on it) so envelope errors surface as readable snackbar messages instead of unhandled rejections.
+Feature hooks added for the search and paper reading flow:
 
-Shared page states are `LoadingState`, `ErrorState` (`formatApiError` message plus optional retry) and `EmptyState` in `src/components/`. Placeholder pages demonstrate the full pattern: `SearchPage` renders all states from `usePapers`; `CategoriesPage` adds a minimal create form that exercises mutation success/error snackbars.
+- `src/features/search/`: `useSearchInfiniteQuery` pages `GET /search` with `offset`/`top_k` (10 per page, max depth 500) and deduplicates hits across pages; `SearchResultCard` renders paper, note and figure hits, loads figure thumbnails through the content API, and shows debug source details only when `debug=1`. Search state (query, mode, types, category, years, author, paper id, section kind, debug) is synced to the URL by `useSearchUrlState`. Empty semantic results explain the embedding-space requirement; `502 embedding_error` shows the API message with retry and a keyword-mode switch.
+- `src/features/papers/`: `usePaperQuery`, `usePaperOutlineQuery`, `usePaperPdfHeadQuery`, `usePaperRelatedQuery`, `usePaperNotesQuery`, `usePaperRatingMutation` and `usePaperMetadataMutation`. Rating updates cached paper detail and invalidates paper lists; metadata `PATCH` replaces the cached detail, invalidates paper lists and outline, and invalidates all search queries. The metadata dialog sends only changed fields and uses explicit `null` for "Restore automatic". Paper responses use `has_pdf`; internal blob keys are never rendered or used to build URLs. Optional `authors` are rendered when the API provides them.
+- `src/features/content/`: section/figure queries, references/citations pagination, PDF `HEAD` availability check, and `useContentImageBlob`/`LazyContentImage`. Binary figure images are fetched from API-provided `/api/v1/...` content URLs as blobs (with object-URL cleanup and readable error envelopes) instead of guessing storage paths. The paper reader follows ADR 0024: outline sections are selected via `?section=`, and ordered paper-level figure anchors open the figure dialog via `?figure=`.
+
+Mutations go through `useApiMutation(options, { successMessage? })` from `src/composables/useApiMutation.ts`, which wraps `useMutation` and wires `onError` to `useNotifications().notifyError` (displaying `formatApiError`) plus an optional success snackbar, then calls any passed `onSuccess`/`onError`. `AppSnackbar.vue` renders the module-level notification state; `useNotifications` is shared ephemeral UI state in a composable, not a store. When adding a mutation, call `useApiMutation` (or a hook built on it) so envelope errors surface as readable snackbar messages instead of unhandled rejections.
+
+Shared page states are `LoadingState`, `ErrorState` (`formatApiError` message plus optional retry) and `EmptyState` in `src/components/`. Search and paper detail render loading, empty, validation/error and retry states; `CategoriesPage` remains a placeholder with the minimal create form that exercises mutation success/error snackbars.
 
 ## Testing
 
@@ -117,4 +128,4 @@ Tests use Vitest + jsdom + `@vue/test-utils`:
 
 ## Scope note
 
-The first frontend slice covers the app shell, typed API client, query hooks for papers/search/categories and placeholder pages; ingestion (#72) adds the `/ingest` workflow, job polling and retry while the remaining feature pages for search/paper detail (#71) and notes/categories management (#73) build on the same foundation. It deliberately has **no** `/ask`, `/conflicts` or graph-visualization routes or code. Auth/login pages and router guards, OpenAPI-generated TypeScript types, SSR and SPA containerization/static serving are out of scope for now.
+The first frontend slice covers the app shell, typed API client, search page and paper reading view, ingest workflow with job polling and retry (#72), notes preview and citations/related lists. It deliberately has **no** `/ask`, `/conflicts` or graph-visualization routes or code. Notes/categories management (#73) is the remaining placeholder page built on this foundation. Auth/login pages and router guards, OpenAPI-generated TypeScript types, SSR and SPA containerization/static serving are out of scope for now.
