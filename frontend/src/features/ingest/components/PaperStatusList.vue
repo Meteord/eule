@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
 import { usePapers } from "@/api/hooks/papers";
+import type { PaperStatus } from "@/api/types";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
@@ -30,6 +31,13 @@ function focusIngestForm() {
     const focusable = form.querySelector<HTMLElement>("input:not([type='file']), button, [role='button']");
     focusable?.focus();
 }
+
+function applyStatusFilter(status: PaperStatus | "all") {
+    statusFilter.value = status;
+    page.value = 1;
+}
+
+defineExpose({ applyStatusFilter });
 </script>
 
 <template>

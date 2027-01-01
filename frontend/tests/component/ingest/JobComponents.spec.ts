@@ -42,11 +42,12 @@ describe("IngestResultPanel", () => {
         stubFetch(() => mockResponse(makePaper({ id: "p1", title: "Ingested Title", status: "ready", has_pdf: false })));
         const router = createTestRouter("/ingest");
         const Host = {
-            render: () => h(IngestResultPanel, { result: { paper_id: "p1", job_id: "j1", status: "queued" } })
+            render: () => h(IngestResultPanel, { result: { paper_id: "p1", job_id: "j1", status: "queued", outcome: "created" } })
         };
         const mounted = await mountWithPlugins(Host, { router });
         await vi.waitFor(() => expect(mounted.text()).toContain("Ingested Title"));
         expect(mounted.text()).toContain("Paper accepted");
+        expect(mounted.text()).toContain("Created a new paper");
         expect(mounted.text()).toContain("Ready");
         expect(mounted.text()).toContain("Metadata only");
         expect(mounted.text()).not.toContain("reused");
@@ -57,10 +58,24 @@ describe("IngestResultPanel", () => {
         expect(mounted.findComponent(IngestResultPanel).emitted("add-another")).toHaveLength(1);
     });
 
+    it("reports a continued existing paper with a link to it", async () => {
+        stubFetch(() => mockResponse(makePaper({ id: "p1", title: "Existing Paper", status: "fetching", has_pdf: false })));
+        const Host = {
+            render: () => h(IngestResultPanel, { result: { paper_id: "p1", job_id: "j1", status: "fetching", outcome: "continued" } })
+        };
+        const mounted = await mountWithPlugins(Host, { router: createTestRouter("/ingest") });
+        await vi.waitFor(() => expect(mounted.text()).toContain("Existing Paper"));
+        expect(mounted.text()).toContain("Continued existing paper");
+        expect(mounted.text()).not.toContain("Paper accepted");
+        expect(mounted.find("[data-ingest-outcome]").attributes("data-ingest-outcome")).toBe("continued");
+        expect(mounted.find("[data-continued-paper-link]").attributes("href")).toBe("/papers/p1");
+        expect(mounted.text()).toContain("active ingestion job for this paper was reused");
+    });
+
     it("notes when an existing active job was reused", async () => {
         stubFetch(() => mockResponse(makePaper({ id: "p1", title: "Existing", status: "fetching", has_pdf: false })));
         const Host = {
-            render: () => h(IngestResultPanel, { result: { paper_id: "p1", job_id: "j1", status: "fetching" } })
+            render: () => h(IngestResultPanel, { result: { paper_id: "p1", job_id: "j1", status: "fetching", outcome: "created" } })
         };
         const wrapper = await mountWithPlugins(Host, { initialRoute: "/ingest" });
         await vi.waitFor(() => expect(wrapper.text()).toContain("Existing"));

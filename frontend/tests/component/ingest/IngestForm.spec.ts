@@ -100,9 +100,9 @@ describe("IngestForm", () => {
         expect(wrapper.find("[data-submit]").text()).toContain("Submitting");
         expect(wrapper.find('[aria-label="Submitting ingestion request"]').exists()).toBe(true);
 
-        resolveFetch(mockResponse({ paper_id: "p1", job_id: "j1", status: "queued" }, { status: 202 }));
+        resolveFetch(mockResponse({ paper_id: "p1", job_id: "j1", status: "queued", outcome: "created" }, { status: 202 }));
         await flushPromises();
-        expect(wrapper.emitted("success")?.[0]).toEqual([{ paper_id: "p1", job_id: "j1", status: "queued" }]);
+        expect(wrapper.emitted("success")?.[0]).toEqual([{ paper_id: "p1", job_id: "j1", status: "queued", outcome: "created" }]);
         expect(useIngestJobs().jobIdForPaper("p1")).toBe("j1");
     });
 
@@ -133,7 +133,7 @@ describe("IngestForm", () => {
     });
 
     it("validates identifiers and submits trimmed JSON bodies", async () => {
-        const fetchMock = stubFetch(() => mockResponse({ paper_id: "p2", job_id: "j2", status: "queued" }, { status: 202 }));
+        const fetchMock = stubFetch(() => mockResponse({ paper_id: "p2", job_id: "j2", status: "queued", outcome: "continued" }, { status: 202 }));
         const wrapper = await mountWithPlugins(IngestForm);
         await switchMode(wrapper, "Identifier");
 
@@ -147,7 +147,7 @@ describe("IngestForm", () => {
         await wrapper.find("form").trigger("submit");
         await flushPromises();
         expect(fetchMock.mock.calls[0][1]?.body).toBe(JSON.stringify({ source: "identifier", value: "https://doi.org/10.1000/ABC" }));
-        expect(wrapper.emitted("success")?.[0]).toEqual([{ paper_id: "p2", job_id: "j2", status: "queued" }]);
+        expect(wrapper.emitted("success")?.[0]).toEqual([{ paper_id: "p2", job_id: "j2", status: "queued", outcome: "continued" }]);
     });
 
     it("maps a 413 upload error to the file field with the server max_bytes", async () => {

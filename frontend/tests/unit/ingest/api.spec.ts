@@ -14,7 +14,7 @@ afterEach(() => {
 
 describe("ingest API payloads", () => {
     it("sends multipart uploads with the file field, non-empty metadata and no explicit Content-Type", async () => {
-        const fetchMock = stubFetch(() => mockResponse({ paper_id: "p1", job_id: "j1", status: "queued" }, { status: 202 }));
+        const fetchMock = stubFetch(() => mockResponse({ paper_id: "p1", job_id: "j1", status: "queued", outcome: "created" }, { status: 202 }));
 
         const result = await ingestPaper({
             mode: "upload",
@@ -28,7 +28,7 @@ describe("ingest API payloads", () => {
             }
         });
 
-        expect(result).toEqual({ paper_id: "p1", job_id: "j1", status: "queued" });
+        expect(result).toEqual({ paper_id: "p1", job_id: "j1", status: "queued", outcome: "created" });
         const [url, init] = fetchMock.mock.calls[0];
         expect(url).toBe("/api/v1/papers/ingest");
         expect(init?.method).toBe("POST");
