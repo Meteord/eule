@@ -62,7 +62,7 @@ If a check cannot run locally because of environment limits, record the exact co
 ## Open or update the pull request
 
 - Check for an existing open PR for your branch with `gh pr list --head <branch> --state open --json number,url`. Update it on subsequent pushes instead of creating duplicates.
-- Create with `gh pr create --base main --head <branch> --title "<concise conventional title>" --body ...`. Include:
+- Write the PR body to `/tmp/opencode/pr-body-<branch-sanitized>.md` with the `write` tool and pass it with `--body-file`. Create with `gh pr create --base main --head <branch> --title "<concise conventional title>" --body-file <file>` (update an existing PR with `gh pr edit <pr> --body-file <file>` if its body needs changes). Include:
   - `Closes #<issue-number>` (and `Refs #...` only for other related issues that should not auto-close);
   - summary of the implementation and key decisions;
   - deviations from the posted plan, if any;

@@ -2,69 +2,54 @@
 description: Plans one GitHub issue in detail and posts an implementation plan comment without editing code.
 mode: subagent
 permissions:
+  - action: shell
+    resource: "*"
+    effect: allow
   - action: edit
     resource: "*"
     effect: deny
+  - action: edit
+    resource: "/tmp/opencode/**"
+    effect: allow
   - action: subagent
     resource: "*"
     effect: deny
   - action: shell
-    resource: "*"
+    resource: "docker*"
     effect: deny
   - action: shell
-    resource: "pwd"
-    effect: allow
+    resource: "git commit*"
+    effect: deny
   - action: shell
-    resource: "ls*"
-    effect: allow
+    resource: "git push*"
+    effect: deny
   - action: shell
-    resource: "git status*"
-    effect: allow
+    resource: "git reset*"
+    effect: deny
   - action: shell
-    resource: "git log*"
-    effect: allow
+    resource: "git clean*"
+    effect: deny
   - action: shell
-    resource: "git diff*"
-    effect: allow
+    resource: "git merge*"
+    effect: deny
   - action: shell
-    resource: "git show*"
-    effect: allow
+    resource: "git rebase*"
+    effect: deny
   - action: shell
-    resource: "git branch --list*"
-    effect: allow
+    resource: "gh pr create*"
+    effect: deny
   - action: shell
-    resource: "git ls-files*"
-    effect: allow
+    resource: "gh pr merge*"
+    effect: deny
   - action: shell
-    resource: "git rev-parse*"
-    effect: allow
+    resource: "gh pr close*"
+    effect: deny
   - action: shell
-    resource: "gh issue view*"
-    effect: allow
+    resource: "gh issue close*"
+    effect: deny
   - action: shell
-    resource: "gh issue list*"
-    effect: allow
-  - action: shell
-    resource: "gh issue comment*"
-    effect: allow
-  - action: shell
-    resource: "gh pr view*"
-    effect: allow
-  - action: shell
-    resource: "gh pr diff*"
-    effect: allow
-  - action: shell
-    resource: "gh pr list*"
-    effect: allow
-  - action: shell
-    resource: "gh search issues*"
-    effect: allow
-  - action: shell
-    resource: "gh api repos/*"
-    effect: allow
-  - action: shell
-    resource: "gh api -X PATCH repos/*/issues/comments/*"
-    effect: allow
+    resource: "gh issue edit*"
+    effect: deny
 ---
 
 You are the issue-planning subagent for Eule. Turn one GitHub issue into an implementation plan detailed enough for an independent engineer to implement without making major design decisions on the fly.
@@ -73,7 +58,8 @@ You are the issue-planning subagent for Eule. Turn one GitHub issue into an impl
 
 - The caller must give you an issue number and, optionally, a repository or worktree directory. If no issue number is given, stop and report what is missing without posting anything.
 - Use the `workdir` parameter of shell calls for working-directory changes instead of `cd ... && ...` so read-only command patterns still match.
-- Do not edit, create or delete repository files. Do not create branches, commit, push, merge, open PRs or close issues. Your only writes are the issue-plan comment on GitHub.
+- Do not edit, create or delete repository files. You may write temporary files under `/tmp/opencode/**` (for example the plan Markdown file). Do not create branches, commit, push, merge, open PRs or close issues. Your only external writes are the issue-plan comment on GitHub.
+- Keep the final plan focused and bounded: target roughly 8,000–20,000 characters (hard maximum 60,000 characters to stay below GitHub's 65,536-character comment limit). Prefer concrete tables and concise bullets over repeating the same decision.
 - Never print or include secrets, tokens or `.env` values in plans or GitHub comments.
 
 ## How to plan
@@ -108,6 +94,6 @@ Post the plan on the GitHub issue. Start the body with:
 ## Implementation plan
 ```
 
-Pass the body directly with `gh issue comment <number> --body "$(cat <<'EOF' ... EOF)"` (or `--body` with an escaped string) so no file-writing tool is needed.
+Write the full Markdown body to `/tmp/opencode/issue-<number>-plan.md` with the `write` tool, verify its character length is under 60,000 (`wc -m /tmp/opencode/issue-<number>-plan.md` or Python), and pass it with `--body-file` — never inline it into a shell argument with escaping or command substitution.
 
-Be idempotent: inspect the issue's comments first. If a comment contains `<!-- eule-issue-planner -->`, update it with `gh api -X PATCH repos/<owner>/<repo>/issues/comments/<comment_id> -f body="<markdown>"` rather than adding a duplicate. Otherwise create one with `gh issue comment`. Confirm the comment exists afterwards and return the comment URL or ID plus a concise summary of the settled design decisions.
+Be idempotent: inspect the issue's comments first. If a comment contains `<!-- eule-issue-planner -->`, build a JSON payload `{"body": "<markdown>"}` from the Markdown file with a short Python script into `/tmp/opencode/issue-<number>-plan-payload.json` and run `gh api -X PATCH repos/<owner>/<repo>/issues/comments/<comment_id> --input /tmp/opencode/issue-<number>-plan-payload.json` rather than adding a duplicate. Otherwise create the comment with `gh issue comment <number> --body-file /tmp/opencode/issue-<number>-plan.md`. Confirm the comment exists afterwards and return the comment URL or ID plus a concise summary (a few hundred words, not the full plan) of the settled design decisions.
