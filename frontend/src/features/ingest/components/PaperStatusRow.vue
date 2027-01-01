@@ -9,6 +9,7 @@ import type { Paper } from "@/api/types";
 import PaperStatusChip from "@/components/PaperStatusChip.vue";
 import { useIngestJobs } from "../useIngestJobs";
 import { formatTimestamp, isActiveJobState, isActivePaperStatus, jobStateColor, paperDisplayTitle } from "../validation";
+import TargetedIngestDialog from "./TargetedIngestDialog.vue";
 
 const props = defineProps<{ paper: Paper }>();
 
@@ -17,6 +18,7 @@ const queryClient = useQueryClient();
 const { mutateAsync: reingest, isPending } = useReingestPaper();
 
 const showConfirm = ref(false);
+const ingestOpen = ref(false);
 const rowError = ref<string | null>(null);
 
 const tracked = computed(() => registry.trackedJobForPaper(props.paper.id));
@@ -35,6 +37,8 @@ const jobError = computed(() => jobQuery.error.value);
 const title = computed(() => paperDisplayTitle(props.paper));
 const canRetry = computed(() => props.paper.status === "failed" || props.paper.status === "ready");
 const retryLabel = computed(() => (props.paper.status === "ready" ? "Re-ingest" : "Retry"));
+const canTargetIngest = computed(() => (props.paper.status === "stub" || props.paper.status === "failed") && !polling.value);
+const ingestActionLabel = computed(() => (props.paper.status === "failed" ? "Change source" : "Ingest this paper"));
 const sourceUrl = computed(() => {
     const value = props.paper.external_ids?.source_url;
     return typeof value === "string" ? value : null;
@@ -96,7 +100,20 @@ function confirmReingest() {
                     Created {{ formatTimestamp(paper.created_at) }} · Updated {{ formatTimestamp(paper.updated_at) }}
                 </div>
             </div>
-            <div class="d-flex align-center ga-2">
+            <div class="d-flex flex-wrap align-center ga-2">
+                <v-btn
+                    v-if="canTargetIngest"
+                    color="primary"
+                    variant="tonal"
+                    size="small"
+                    type="button"
+                    prepend-icon="mdi-tray-arrow-down"
+                    data-testid="ingest-paper-action"
+                    data-row-ingest-action
+                    @click="ingestOpen = true"
+                >
+                    {{ ingestActionLabel }}
+                </v-btn>
                 <v-btn v-if="canRetry" variant="tonal" size="small" type="button" :loading="isPending" :disabled="isPending" @click="onRetryClick">
                     {{ retryLabel }}
                 </v-btn>
@@ -115,6 +132,14 @@ function confirmReingest() {
                 <span>Loading job details...</span>
             </div>
             <template v-else-if="job">
+                <v-progress-linear
+                    v-if="isActiveJobState(job.state)"
+                    indeterminate
+                    height="2"
+                    color="primary"
+                    class="mb-2"
+                    aria-label="Ingestion job in progress"
+                />
                 <div class="d-flex flex-wrap align-center ga-3 text-caption">
                     <v-chip :color="jobStateColor(job.state)" size="small" variant="tonal" data-row-job-state>{{ job.state }}</v-chip>
                     <span
@@ -152,5 +177,7 @@ function confirmReingest() {
                 </v-card-actions>
             </v-card>
         </v-dialog>
+
+        <TargetedIngestDialog v-if="ingestOpen" v-model="ingestOpen" :paper="paper" />
     </v-card>
 </template>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { useIngestPaper } from "@/api/hooks/ingest";
-import type { IngestInput, PaperIngestResponse, UploadMetadata } from "@/api/types";
+import type { IngestInput, PaperIngestOutcomeResponse, UploadMetadata } from "@/api/types";
 import { useNotifications } from "@/composables/useNotifications";
 import FileDropZone from "./FileDropZone.vue";
 import {
@@ -15,7 +15,7 @@ import {
     type MappedIngestError
 } from "../validation";
 
-const emit = defineEmits<{ success: [result: PaperIngestResponse] }>();
+const emit = defineEmits<{ success: [result: PaperIngestOutcomeResponse] }>();
 
 const { mutateAsync, isPending } = useIngestPaper();
 const { notifyError } = useNotifications();
@@ -191,7 +191,8 @@ defineExpose({ reset });
                         <v-card-title class="text-subtitle-2">Metadata (optional)</v-card-title>
                         <v-card-text>
                             <p class="text-caption text-medium-emphasis mb-3">
-                                Identifiers are matched against existing papers; conflicting identifiers return a conflict error.
+                                Only exact identifiers (DOI, arXiv or OpenAlex) are matched against existing papers; conflicting identifiers return a conflict
+                                error. Titles are never used to attach or merge papers.
                             </p>
                             <div class="metadata-grid">
                                 <v-text-field

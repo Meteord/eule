@@ -183,6 +183,56 @@ describe("PaperStatusList", () => {
         expect(postCall?.[1]?.body).toBeUndefined();
     });
 
+    it("offers the source action only on eligible rows and ingests a stub from the library row", async () => {
+        const registry = useIngestJobs();
+        registry.track("stub-active", "active-job", "stub");
+        const papers = [
+            makePaper({ id: "stub-1", title: "Stub to ingest", status: "stub", doi: "10.1000/stub", has_pdf: false, source: null }),
+            makePaper({ id: "stub-active", title: "Active stub", status: "stub", doi: "10.1000/active", has_pdf: false, source: null }),
+            makePaper({ id: "failed-1", title: "Failed paper", status: "failed", has_pdf: false }),
+            makePaper({ id: "ready-1", title: "Ready paper", status: "ready", has_pdf: true }),
+            makePaper({ id: "queued-1", title: "Queued paper", status: "queued", has_pdf: false })
+        ];
+        const fetchMock = stubFetch((url, init) => {
+            if (url === "/api/v1/jobs/active-job") {
+                return mockResponse(makeJob({ id: "active-job", paper_id: "stub-active", state: "running", stage: "parse" }));
+            }
+            if (url === "/api/v1/papers/stub-1/ingest" && init?.method === "POST") {
+                return mockResponse({ paper_id: "stub-1", job_id: "j1", status: "queued" }, { status: 202 });
+            }
+            if (url === "/api/v1/jobs/j1") {
+                return mockResponse(makeJob({ id: "j1", paper_id: "stub-1", state: "running", stage: "parse", attempt_count: 1 }));
+            }
+            return listResponse(papers);
+        });
+        const wrapper = await mountWithPlugins(PaperStatusList, { initialRoute: "/ingest", stubs: { teleport: true } });
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Stub to ingest"));
+
+        const stubRow = wrapper.find('[data-paper-row="stub-1"]');
+        expect(stubRow.find("[data-row-ingest-action]").text()).toBe("Ingest this paper");
+        expect(wrapper.find('[data-paper-row="failed-1"] [data-row-ingest-action]').text()).toBe("Change source");
+        expect(wrapper.find('[data-paper-row="ready-1"] [data-row-ingest-action]').exists()).toBe(false);
+        expect(wrapper.find('[data-paper-row="queued-1"] [data-row-ingest-action]').exists()).toBe(false);
+        expect(wrapper.find('[data-paper-row="stub-active"] [data-row-ingest-action]').exists()).toBe(false);
+
+        await stubRow.find("[data-row-ingest-action]").trigger("click");
+        await flushPromises();
+        const dialog = wrapper.find('[data-testid="targeted-ingest-dialog"]');
+        expect(dialog.exists()).toBe(true);
+        expect(dialog.text()).toContain("Stub to ingest");
+        expect(wrapper.find('[data-field="identifier"] input').element).toHaveProperty("value", "10.1000/stub");
+
+        await dialog.find("form").trigger("submit");
+        await vi.waitFor(() => expect(registry.jobIdForPaper("stub-1")).toBe("j1"));
+        await vi.waitFor(() => expect(wrapper.find('[data-paper-row="stub-1"] [data-row-job-state]').text()).toBe("running"));
+        const row = wrapper.find('[data-paper-row="stub-1"]');
+        expect(row.text()).toContain("Stage: parse");
+        expect(row.find('[aria-label="Ingestion job in progress"]').exists()).toBe(true);
+        expect(row.find("[data-row-ingest-action]").exists()).toBe(false);
+        const post = fetchMock.mock.calls.find(([url, init]) => url === "/api/v1/papers/stub-1/ingest" && init?.method === "POST");
+        expect(post?.[1]?.body).toBe(JSON.stringify({ source: "identifier", value: "10.1000/stub" }));
+    });
+
     it("asks for confirmation before reingesting a ready paper", async () => {
         const ready = makePaper({ id: "p1", title: "Ready paper", status: "ready", has_pdf: true });
         const fetchMock = stubFetch((url, init) => {

@@ -3,13 +3,13 @@ import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { useApiMutation } from "@/composables/useApiMutation";
 import { ingestPaper, ingestPaperTarget, reingestPaper } from "../ingest";
 import { papersKeys } from "../queryKeys";
-import type { IngestInput, PaperIngestResponse } from "../types";
+import type { IngestInput, PaperIngestOutcomeResponse, PaperIngestResponse } from "../types";
 import { useIngestJobs } from "@/features/ingest/useIngestJobs";
 
 export function useIngestPaper() {
     const queryClient = useQueryClient();
     const registry = useIngestJobs();
-    return useMutation<PaperIngestResponse, Error, IngestInput>({
+    return useMutation<PaperIngestOutcomeResponse, Error, IngestInput>({
         mutationFn: input => ingestPaper(input),
         retry: false,
         onSuccess: async response => {

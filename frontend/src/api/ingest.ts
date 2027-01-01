@@ -1,5 +1,5 @@
 import { api } from "./client";
-import type { IngestInput, IngestJsonRequest, PaperIngestResponse, UploadMetadata } from "./types";
+import type { IngestInput, IngestJsonRequest, PaperIngestOutcomeResponse, PaperIngestResponse, UploadMetadata } from "./types";
 
 const METADATA_TEXT_KEYS = ["title", "venue", "abstract", "doi", "arxiv_id", "openalex_id"] as const;
 
@@ -14,25 +14,25 @@ function appendUploadMetadata(form: FormData, metadata?: UploadMetadata) {
     }
 }
 
-function postIngest(path: string, input: IngestInput): Promise<PaperIngestResponse> {
+function postIngest<T extends PaperIngestResponse>(path: string, input: IngestInput): Promise<T> {
     if (input.mode === "upload") {
         const form = new FormData();
         form.append("file", input.file, input.file.name);
         appendUploadMetadata(form, input.metadata);
         // Let the browser set the multipart Content-Type with its boundary.
-        return api.post<PaperIngestResponse>(path, form);
+        return api.post<T>(path, form);
     }
 
     const body: IngestJsonRequest = { source: input.mode, value: input.value.trim() };
-    return api.post<PaperIngestResponse>(path, body);
+    return api.post<T>(path, body);
 }
 
-export function ingestPaper(input: IngestInput): Promise<PaperIngestResponse> {
-    return postIngest("/papers/ingest", input);
+export function ingestPaper(input: IngestInput): Promise<PaperIngestOutcomeResponse> {
+    return postIngest<PaperIngestOutcomeResponse>("/papers/ingest", input);
 }
 
 export function ingestPaperTarget(paperId: string, input: IngestInput): Promise<PaperIngestResponse> {
-    return postIngest(`/papers/${encodeURIComponent(paperId)}/ingest`, input);
+    return postIngest<PaperIngestResponse>(`/papers/${encodeURIComponent(paperId)}/ingest`, input);
 }
 
 export function reingestPaper(paperId: string): Promise<PaperIngestResponse> {

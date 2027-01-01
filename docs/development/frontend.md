@@ -33,7 +33,7 @@ frontend/
     composables/            useNotifications, useApiMutation
     features/
       shell/                AppShell, AppSnackbar
-      ingest/               IngestForm, FileDropZone, JobProgressCard, PaperStatusList/Row, validation, job registry
+      ingest/               IngestForm, FileDropZone, JobProgressCard, TargetedIngestDialog, UnresolvedStubSummary, PaperStatusList/Row, validation, job registry
       categories/           category tree flattening and read-only queries
       search/               URL state, infinite offset search hook and search controls/cards
       papers/               paper detail hooks, mutations, URL state and metadata components
