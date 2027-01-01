@@ -348,6 +348,11 @@ class JobStore:
             row = connection.execute(_SELECT_JOB_SQL, (job_id,)).fetchone()
         return _record_from_row(row) if row is not None else None
 
+    def get_active_for_paper(self, paper_id: str) -> JobRecord | None:
+        with self._read_connection() as connection:
+            row = connection.execute(_SELECT_ACTIVE_FOR_PAPER_SQL, (paper_id,)).fetchone()
+        return _record_from_row(row) if row is not None else None
+
     def create_or_get_active(
         self,
         paper_id: str,
@@ -571,6 +576,9 @@ class JobService:
 
     def get_job(self, job_id: str) -> JobRecord | None:
         return self._store.get(job_id)
+
+    def get_active_job(self, paper_id: str) -> JobRecord | None:
+        return self._store.get_active_for_paper(validate_paper_id(paper_id))
 
     def enqueue_ingestion(
         self,

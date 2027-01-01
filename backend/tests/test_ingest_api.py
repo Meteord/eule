@@ -90,7 +90,8 @@ def test_upload_streams_pdf_and_creates_one_paper_and_job(
 
     assert response.status_code == 202
     body = response.json()
-    assert set(body) == {"paper_id", "job_id", "status"}
+    assert set(body) == {"paper_id", "job_id", "status", "outcome"}
+    assert body["outcome"] == "created"
     assert body["status"] == "queued"
     assert len(repository.papers) == 1
     paper = repository.papers[body["paper_id"]]
@@ -127,6 +128,7 @@ def test_upload_with_supplied_identifier_reuses_existing_paper(
     assert response.status_code == 202
     body = response.json()
     assert body["paper_id"] == existing.id
+    assert body["outcome"] == "continued"
     assert len(repository.papers) == 1
     assert repository.papers[existing.id].pdf_blob is not None
     assert len(job_service.store.list_active()) == 1
@@ -282,6 +284,8 @@ def test_identifier_request_reuses_existing_paper_and_active_job(
     second_body = second.json()
     assert first_body["paper_id"] == second_body["paper_id"]
     assert first_body["job_id"] == second_body["job_id"]
+    assert first_body["outcome"] == "created"
+    assert second_body["outcome"] == "continued"
     assert len(repository.papers) == 1
     paper = repository.papers[first_body["paper_id"]]
     assert paper.doi == "10.1000/abc"

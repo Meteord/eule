@@ -7,11 +7,12 @@ description: Ingest papers from PDFs, URLs or identifiers and follow their progr
 
 Papers enter Eule through the ingestion endpoint:
 
-- `POST /api/v1/papers/ingest` — multipart PDF upload, or JSON `{ "source": "...", "value": "..." }`
+- `POST /api/v1/papers/ingest` — multipart PDF upload, or JSON `{ "source": "...", "value": "..." }`; reports `outcome: created | continued`
+- `POST /api/v1/papers/{id}/ingest` — ingest a source into an existing `stub` or `failed` paper ([Papers](./papers.md#ingesting-a-source-into-an-existing-stub))
 - `POST /api/v1/papers/{id}/reingest` — retry or refresh an existing paper
 - `GET /api/v1/jobs/{id}` — job status and error
 
-The request returns `202` with the paper id and its current status; extraction never runs inside the HTTP request. `POST /api/v1/papers/{id}/reingest` reuses the paper's active job if one exists; otherwise it sets the paper to `queued` (clearing `ingest_error`), queues a fresh run and returns `202` with `{paper_id, job_id, status}`. A missing paper returns the standard `404` error envelope.
+The request returns `202` with the paper id and its current status; extraction never runs inside the HTTP request. Generic intake reports whether it created a paper or continued an existing one through an exact identifier match. `POST /api/v1/papers/{id}/reingest` reuses the paper's active job if one exists; otherwise it sets the paper to `queued` (clearing `ingest_error`), queues a fresh run and returns `202` with `{paper_id, job_id, status}`. A missing paper returns the standard `404` error envelope. Targeted intake stores its source as a pending request on the paper and rejects active jobs with the active `job_id`; see [Papers](./papers.md#ingesting-a-source-into-an-existing-stub).
 
 The `/ingest` page in the SPA supports PDF upload (file picker or drag-and-drop with optional metadata), direct PDF URL and DOI/arXiv/OpenAlex identifier intake. It validates inputs client-side, renders server validation errors (`422`, `413` with the server's size limit, `409` conflicts) inline, and links a successful submission to the paper detail page while polling the job's stage, attempts and last error until it reaches a terminal state. Ready records without a PDF are badged **Metadata only** so metadata-only identifier records stay distinguishable from full papers. Failed and ready papers offer retry/re-ingest (ready papers ask for confirmation); re-ingestion replaces derived content while preserving notes, categories, ratings and manual metadata. The library list is filterable by status and year and paginated via the API. Job stage detail is tracked in the browser session from the job id returned by ingest/reingest; after a full page reload, active papers still update through the status list, while stage/attempt detail resumes on the next retry or submission.
 

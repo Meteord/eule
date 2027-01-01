@@ -22,6 +22,8 @@ from app.graph.driver import GraphClient, GraphTransaction
 
 PaperStatus = Literal["stub", "queued", "fetching", "parsing", "embedding", "ready", "failed"]
 EditableField = Literal["title", "venue", "year", "abstract"]
+PendingSourceKind = Literal["upload", "url", "identifier"]
+PendingIdentifierKind = Literal["doi", "arxiv_id", "openalex_id"]
 
 PAPER_STATUSES: tuple[PaperStatus, ...] = (
     "stub",
@@ -99,6 +101,38 @@ class PaperConflictError(RuntimeError):
         }
 
 
+class PaperIdentityConflictError(PaperConflictError):
+    """Raised when candidate identifiers contradict or belong to another paper."""
+
+    def __init__(
+        self,
+        paper_id: str,
+        conflicts: Mapping[str, str],
+        *,
+        contradictions: Mapping[str, Any] | None = None,
+    ) -> None:
+        self.paper_id = paper_id
+        self.contradictions = dict(contradictions or {})
+        super().__init__(conflicts)
+        if self.contradictions:
+            self.args = (
+                f"Identifiers contradict target paper {paper_id}: "
+                + ", ".join(
+                    f"{name}={value}" for name, value in sorted(self.contradictions.items())
+                ),
+            )
+
+    @property
+    def details(self) -> dict[str, Any]:
+        base = super().details
+        owners = [paper_id for paper_id in base["paper_ids"] if paper_id != self.paper_id]
+        base["paper_id"] = owners[0] if owners else self.paper_id
+        base["target_paper_id"] = self.paper_id
+        if self.contradictions:
+            base["contradictions"] = self.contradictions
+        return base
+
+
 @dataclass(frozen=True, slots=True)
 class AuthorRecord:
     """One paper author in authored order; API schemas are defined separately."""
@@ -107,6 +141,45 @@ class AuthorRecord:
     name: str
     orcid: str | None = None
     openalex_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PendingMetadata:
+    """Optional metadata supplied with a pending targeted upload request."""
+
+    title: str | None = None
+    venue: str | None = None
+    year: int | None = None
+    abstract: str | None = None
+    doi: str | None = None
+    arxiv_id: str | None = None
+    openalex_id: str | None = None
+
+    def is_empty(self) -> bool:
+        return all(
+            value is None
+            for value in (
+                self.title,
+                self.venue,
+                self.year,
+                self.abstract,
+                self.doi,
+                self.arxiv_id,
+                self.openalex_id,
+            )
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PendingSource:
+    """Durable targeted intake source stored separately from paper identity."""
+
+    source: PendingSourceKind
+    value: str | None = None
+    identifier_kind: PendingIdentifierKind | None = None
+    pdf_blob: str | None = None
+    metadata: PendingMetadata | None = None
+    previous_status: PaperStatus | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +208,7 @@ class PaperRecord:
     created_at: str = ""
     updated_at: str = ""
     authors: tuple[AuthorRecord, ...] = ()
+    pending_source: PendingSource | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,6 +296,30 @@ class PaperRepositoryProtocol(Protocol):
 
     def update_pdf_blob(self, paper_id: str, pdf_blob: str) -> PaperRecord | None: ...
 
+    def find_by_identifier(self, identifier: str, value: str) -> PaperRecord | None: ...
+
+    def verify_identity(self, paper_id: str, data: PaperUpsertInput) -> None: ...
+
+    def set_pending_source(
+        self,
+        paper_id: str,
+        pending_source: PendingSource,
+        *,
+        status: PaperStatus | None = None,
+    ) -> PaperRecord | None: ...
+
+    def clear_pending_source(self, paper_id: str) -> PaperRecord | None: ...
+
+    def complete_pending_ingest(
+        self,
+        paper_id: str,
+        data: PaperUpsertInput,
+        *,
+        source: str,
+        source_url: str | None = None,
+        pdf_blob: str | None = None,
+    ) -> PaperRecord | None: ...
+
     def suggest_candidates(
         self,
         *,
@@ -282,6 +380,169 @@ def normalize_zotero_key(value: str | None) -> str | None:
         return None
     normalized = value.strip()
     return normalized or None
+
+
+_IDENTIFIER_NORMALIZERS = {
+    "doi": normalize_doi,
+    "arxiv_id": normalize_arxiv_id,
+    "openalex_id": normalize_openalex_id,
+    "zotero_key": normalize_zotero_key,
+}
+
+
+def _normalize_identifier(identifier: str, value: str | None) -> str | None:
+    return _IDENTIFIER_NORMALIZERS[identifier](value)
+
+
+def normalize_pending_metadata(metadata: PendingMetadata | None) -> PendingMetadata | None:
+    if metadata is None:
+        return None
+    if not isinstance(metadata, PendingMetadata):
+        raise ValueError("metadata must be a PendingMetadata")
+    normalized = PendingMetadata(
+        title=_clean_text(metadata.title),
+        venue=_clean_text(metadata.venue),
+        year=_clean_year(metadata.year),
+        abstract=_clean_text(metadata.abstract),
+        doi=normalize_doi(metadata.doi),
+        arxiv_id=normalize_arxiv_id(metadata.arxiv_id),
+        openalex_id=normalize_openalex_id(metadata.openalex_id),
+    )
+    return None if normalized.is_empty() else normalized
+
+
+def normalize_pending_source(pending_source: PendingSource) -> PendingSource:
+    """Validate and normalize a pending targeted ingestion source."""
+
+    if not isinstance(pending_source, PendingSource):
+        raise ValueError("pending_source must be a PendingSource")
+    if pending_source.source not in ("upload", "url", "identifier"):
+        raise ValueError(f"Unsupported pending source: {pending_source.source!r}")
+    previous_status = pending_source.previous_status
+    if previous_status is not None and previous_status not in PAPER_STATUSES:
+        raise ValueError(f"Unknown previous paper status: {previous_status!r}")
+    metadata = normalize_pending_metadata(pending_source.metadata)
+    if pending_source.source == "upload":
+        pdf_blob = _clean_text(pending_source.pdf_blob)
+        if pdf_blob is None:
+            raise ValueError("pending upload source requires pdf_blob")
+        if pending_source.value is not None or pending_source.identifier_kind is not None:
+            raise ValueError("pending upload source cannot carry a URL or identifier")
+        return PendingSource(
+            source="upload",
+            pdf_blob=pdf_blob,
+            metadata=metadata,
+            previous_status=previous_status,
+        )
+    if pending_source.source == "url":
+        value = _clean_text(pending_source.value)
+        if value is None:
+            raise ValueError("pending URL source requires a value")
+        if pending_source.pdf_blob is not None or pending_source.identifier_kind is not None:
+            raise ValueError("pending URL source cannot carry a blob or identifier kind")
+        return PendingSource(
+            source="url",
+            value=value,
+            metadata=metadata,
+            previous_status=previous_status,
+        )
+    kind = pending_source.identifier_kind
+    if kind not in ("doi", "arxiv_id", "openalex_id"):
+        raise ValueError("pending identifier source requires identifier_kind")
+    value = _normalize_identifier(kind, pending_source.value)
+    if value is None:
+        raise ValueError("pending identifier source requires a value")
+    if pending_source.pdf_blob is not None:
+        raise ValueError("pending identifier source cannot carry a blob")
+    return PendingSource(
+        source="identifier",
+        value=value,
+        identifier_kind=kind,
+        metadata=metadata,
+        previous_status=previous_status,
+    )
+
+
+def encode_pending_source(pending_source: PendingSource) -> str:
+    normalized = normalize_pending_source(pending_source)
+    payload: dict[str, Any] = {"source": normalized.source}
+    for name in ("value", "identifier_kind", "pdf_blob", "previous_status"):
+        value = getattr(normalized, name)
+        if value is not None:
+            payload[name] = value
+    if normalized.metadata is not None:
+        metadata_payload: dict[str, Any] = {}
+        for name in ("title", "venue", "year", "abstract", "doi", "arxiv_id", "openalex_id"):
+            value = getattr(normalized.metadata, name)
+            if value is not None:
+                metadata_payload[name] = value
+        payload["metadata"] = metadata_payload
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
+def _parse_pending_metadata(raw: Any) -> PendingMetadata | None:
+    if not isinstance(raw, Mapping):
+        return None
+    year = raw.get("year")
+    metadata = PendingMetadata(
+        title=_optional_text(raw.get("title")),
+        venue=_optional_text(raw.get("venue")),
+        year=year if isinstance(year, int) and not isinstance(year, bool) else None,
+        abstract=_optional_text(raw.get("abstract")),
+        doi=_optional_text(raw.get("doi")),
+        arxiv_id=_optional_text(raw.get("arxiv_id")),
+        openalex_id=_optional_text(raw.get("openalex_id")),
+    )
+    return normalize_pending_metadata(metadata)
+
+
+def parse_pending_source(raw: Any) -> PendingSource | None:
+    if raw is None:
+        return None
+    if isinstance(raw, PendingSource):
+        try:
+            return normalize_pending_source(raw)
+        except ValueError:
+            return None
+    if isinstance(raw, Mapping):
+        payload: Any = raw
+    elif isinstance(raw, str):
+        if not raw.strip():
+            return None
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            return None
+    else:
+        return None
+    if not isinstance(payload, Mapping):
+        return None
+    source = payload.get("source")
+    if source not in ("upload", "url", "identifier"):
+        return None
+    value = payload.get("value")
+    identifier_kind = payload.get("identifier_kind")
+    pdf_blob = payload.get("pdf_blob")
+    previous_status = payload.get("previous_status")
+    try:
+        return normalize_pending_source(
+            PendingSource(
+                source=cast(PendingSourceKind, source),
+                value=value if isinstance(value, str) else None,
+                identifier_kind=(
+                    cast(PendingIdentifierKind, identifier_kind)
+                    if isinstance(identifier_kind, str)
+                    else None
+                ),
+                pdf_blob=pdf_blob if isinstance(pdf_blob, str) else None,
+                metadata=_parse_pending_metadata(payload.get("metadata")),
+                previous_status=(
+                    cast(PaperStatus, previous_status) if isinstance(previous_status, str) else None
+                ),
+            )
+        )
+    except ValueError:
+        return None
 
 
 def _now() -> str:
@@ -422,6 +683,7 @@ def _record_from_node(node: Mapping[str, Any], *, authors: Any = None) -> PaperR
         created_at=_optional_text(node.get("created_at")) or "",
         updated_at=_optional_text(node.get("updated_at")) or "",
         authors=_author_records(authors),
+        pending_source=parse_pending_source(node.get("pending_source")),
     )
 
 
@@ -860,6 +1122,215 @@ class PapersRepository:
             if conflicts:
                 raise PaperConflictError(conflicts)
             return self._update_in_transaction(tx, existing, normalized).paper
+
+        return self._client.run_write(work)
+
+    def find_by_identifier(self, identifier: str, value: str) -> PaperRecord | None:
+        if identifier not in IDENTIFIER_FIELDS:
+            raise ValueError(f"Unknown identifier field: {identifier!r}")
+        normalized = _normalize_identifier(identifier, value)
+        if normalized is None:
+            return None
+
+        def work(tx: GraphTransaction) -> PaperRecord | None:
+            rows = tx.run(_LOOKUP_QUERIES[identifier], {"value": normalized})
+            if not rows:
+                return None
+            return _record_from_node(rows[0]["paper"], authors=rows[0].get("authors"))
+
+        return self._client.run_read(work)
+
+    @staticmethod
+    def _identity_conflicts_in_tx(
+        tx: GraphTransaction,
+        paper_id: str,
+        existing: Mapping[str, Any],
+        data: PaperUpsertInput,
+    ) -> tuple[dict[str, str], dict[str, Any]]:
+        conflicts: dict[str, str] = {}
+        contradictions: dict[str, Any] = {}
+        for identifier in IDENTIFIER_FIELDS:
+            candidate = getattr(data, identifier, None)
+            if candidate is None:
+                continue
+            existing_value = _normalize_identifier(
+                identifier, _optional_text(existing.get(identifier))
+            )
+            if existing_value is not None and existing_value != candidate:
+                conflicts[f"{identifier}={candidate}"] = paper_id
+                contradictions[identifier] = {
+                    "existing": existing_value,
+                    "candidate": candidate,
+                }
+            for row in tx.run(_LOOKUP_QUERIES[identifier], {"value": candidate}):
+                owner_id = str(row["paper"]["id"])
+                if owner_id != paper_id:
+                    conflicts[f"{identifier}={candidate}"] = owner_id
+        return conflicts, contradictions
+
+    def verify_identity(self, paper_id: str, data: PaperUpsertInput) -> None:
+        """Verify candidate identifiers against the target and other owners."""
+
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ValueError("paper_id must not be blank")
+        normalized_paper_id = paper_id.strip()
+        normalized = _normalize_upsert_input(data)
+
+        def work(tx: GraphTransaction) -> None:
+            rows = tx.run(_GET_PAPER_QUERY, {"id": normalized_paper_id})
+            if not rows:
+                return
+            existing = dict(rows[0]["paper"])
+            conflicts, contradictions = self._identity_conflicts_in_tx(
+                tx, normalized_paper_id, existing, normalized
+            )
+            if conflicts:
+                raise PaperIdentityConflictError(
+                    normalized_paper_id,
+                    conflicts,
+                    contradictions=contradictions,
+                )
+
+        self._client.run_read(work)
+
+    def set_pending_source(
+        self,
+        paper_id: str,
+        pending_source: PendingSource,
+        *,
+        status: PaperStatus | None = None,
+    ) -> PaperRecord | None:
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ValueError("paper_id must not be blank")
+        if status is not None and status not in PAPER_STATUSES:
+            raise ValueError(f"Unknown paper status: {status!r}")
+        normalized_paper_id = paper_id.strip()
+        encoded = encode_pending_source(pending_source)
+
+        def work(tx: GraphTransaction) -> PaperRecord | None:
+            if status is None:
+                rows = tx.run(
+                    "MATCH (p:Paper {id: $id}) "
+                    "SET p.pending_source = $pending_source, p.updated_at = $updated_at "
+                    f"{_AUTHORS_RETURN}",
+                    {
+                        "id": normalized_paper_id,
+                        "pending_source": encoded,
+                        "updated_at": _now(),
+                    },
+                )
+            else:
+                rows = tx.run(
+                    "MATCH (p:Paper {id: $id}) "
+                    "SET p.pending_source = $pending_source, p.status = $status, "
+                    "p.updated_at = $updated_at "
+                    f"REMOVE p.ingest_error {_AUTHORS_RETURN}",
+                    {
+                        "id": normalized_paper_id,
+                        "pending_source": encoded,
+                        "status": status,
+                        "updated_at": _now(),
+                    },
+                )
+            if not rows:
+                return None
+            return _record_from_node(rows[0]["paper"], authors=rows[0].get("authors"))
+
+        return self._client.run_write(work)
+
+    def clear_pending_source(self, paper_id: str) -> PaperRecord | None:
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ValueError("paper_id must not be blank")
+        normalized_paper_id = paper_id.strip()
+
+        def work(tx: GraphTransaction) -> PaperRecord | None:
+            rows = tx.run(
+                "MATCH (p:Paper {id: $id}) "
+                "SET p.updated_at = $updated_at "
+                "REMOVE p.pending_source "
+                f"{_AUTHORS_RETURN}",
+                {"id": normalized_paper_id, "updated_at": _now()},
+            )
+            if not rows:
+                return None
+            return _record_from_node(rows[0]["paper"], authors=rows[0].get("authors"))
+
+        return self._client.run_write(work)
+
+    def complete_pending_ingest(
+        self,
+        paper_id: str,
+        data: PaperUpsertInput,
+        *,
+        source: str,
+        source_url: str | None = None,
+        pdf_blob: str | None = None,
+    ) -> PaperRecord | None:
+        """Atomically commit a verified targeted ingest and clear the pending source."""
+
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ValueError("paper_id must not be blank")
+        normalized_paper_id = paper_id.strip()
+        normalized = _normalize_upsert_input(data)
+        normalized_source = _clean_text(source)
+        if normalized_source is None:
+            raise ValueError("source must not be blank")
+        normalized_url = _clean_text(source_url)
+        normalized_blob = _clean_text(pdf_blob)
+
+        def work(tx: GraphTransaction) -> PaperRecord | None:
+            rows = tx.run(_GET_PAPER_QUERY, {"id": normalized_paper_id})
+            if not rows:
+                return None
+            existing = dict(rows[0]["paper"])
+            conflicts, contradictions = self._identity_conflicts_in_tx(
+                tx, normalized_paper_id, existing, normalized
+            )
+            if conflicts:
+                raise PaperIdentityConflictError(
+                    normalized_paper_id,
+                    conflicts,
+                    contradictions=contradictions,
+                )
+            manual_fields = set(_parse_manual_fields(existing.get("manual_fields")))
+            updates: dict[str, Any] = {}
+            for identifier in IDENTIFIER_FIELDS:
+                value = getattr(normalized, identifier)
+                if value is not None and not _is_present(existing.get(identifier)):
+                    updates[identifier] = value
+            for field_name in EDITABLE_FIELDS:
+                value = getattr(normalized, field_name)
+                if value is None:
+                    continue
+                updates[f"auto_{field_name}"] = value
+                if field_name not in manual_fields:
+                    updates[field_name] = value
+            updates["source"] = normalized_source
+            existing_external_ids = parse_external_ids(existing.get("external_ids"))
+            changed_external_ids = False
+            if normalized_source == "url" and normalized_url is not None:
+                if existing_external_ids.get("source_url") != normalized_url:
+                    existing_external_ids["source_url"] = normalized_url
+                    changed_external_ids = True
+            elif "source_url" in existing_external_ids:
+                existing_external_ids.pop("source_url", None)
+                changed_external_ids = True
+            if normalized.external_ids:
+                for key, value in normalized.external_ids.items():
+                    if key not in existing_external_ids and _is_present(value):
+                        existing_external_ids[key] = value
+                        changed_external_ids = True
+            if changed_external_ids:
+                updates["external_ids"] = encode_external_ids(existing_external_ids)
+            if normalized_blob is not None:
+                updates["pdf_blob"] = normalized_blob
+            updates["updated_at"] = _now()
+            updated = tx.run(
+                f"MATCH (p:Paper {{id: $id}}) SET p += $updates "
+                f"REMOVE p.pending_source {_AUTHORS_RETURN}",
+                {"id": normalized_paper_id, "updates": updates},
+            )
+            return _record_from_node(updated[0]["paper"], authors=updated[0].get("authors"))
 
         return self._client.run_write(work)
 

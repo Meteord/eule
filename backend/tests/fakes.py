@@ -39,15 +39,18 @@ from app.graph.papers import (
     EditableField,
     InvalidManualFieldError,
     PaperConflictError,
+    PaperIdentityConflictError,
     PaperPage,
     PaperRecord,
     PaperStatus,
     PaperStubInput,
     PaperUpsertInput,
     PaperUpsertResult,
+    PendingSource,
     normalize_arxiv_id,
     normalize_doi,
     normalize_openalex_id,
+    normalize_pending_source,
     normalize_zotero_key,
 )
 from app.graph.ratings import (
@@ -187,6 +190,7 @@ def make_paper_record(
     ingest_error: str | None = None,
     created_at: str | None = None,
     updated_at: str | None = None,
+    pending_source: PendingSource | None = None,
 ) -> PaperRecord:
     now = datetime.now(UTC).isoformat()
     manual = tuple(name for name in EDITABLE_FIELDS if name in set(manual_fields))
@@ -213,6 +217,7 @@ def make_paper_record(
         ingest_error=ingest_error,
         created_at=created_at or now,
         updated_at=updated_at or now,
+        pending_source=pending_source,
     )
 
 
@@ -542,6 +547,189 @@ class FakePapersRepository:
             pdf_blob=pdf_blob.strip(),
             updated_at=datetime.now(UTC).isoformat(),
         )
+        self.papers[updated.id] = updated
+        return updated
+
+    def find_by_identifier(self, identifier: str, value: str) -> PaperRecord | None:
+        if identifier not in IDENTIFIER_FIELDS:
+            raise ValueError(f"Unknown identifier field: {identifier!r}")
+        normalizers = {
+            "doi": normalize_doi,
+            "arxiv_id": normalize_arxiv_id,
+            "openalex_id": normalize_openalex_id,
+            "zotero_key": normalize_zotero_key,
+        }
+        normalized = normalizers[identifier](value)
+        if normalized is None:
+            return None
+        matches = sorted(
+            (paper for paper in self.papers.values() if getattr(paper, identifier) == normalized),
+            key=lambda paper: (paper.created_at, paper.id),
+        )
+        return matches[0] if matches else None
+
+    def _identity_conflicts(
+        self, paper_id: str, existing: PaperRecord, data: PaperUpsertInput
+    ) -> tuple[dict[str, str], dict[str, Any]]:
+        normalizers = {
+            "doi": normalize_doi,
+            "arxiv_id": normalize_arxiv_id,
+            "openalex_id": normalize_openalex_id,
+            "zotero_key": normalize_zotero_key,
+        }
+        conflicts: dict[str, str] = {}
+        contradictions: dict[str, Any] = {}
+        for identifier in IDENTIFIER_FIELDS:
+            raw_candidate = getattr(data, identifier)
+            candidate = normalizers[identifier](raw_candidate)
+            if candidate is None:
+                continue
+            existing_value = getattr(existing, identifier)
+            if existing_value is not None and existing_value != candidate:
+                conflicts[f"{identifier}={candidate}"] = paper_id
+                contradictions[identifier] = {
+                    "existing": existing_value,
+                    "candidate": candidate,
+                }
+            for paper in self.papers.values():
+                if paper.id != paper_id and getattr(paper, identifier) == candidate:
+                    conflicts[f"{identifier}={candidate}"] = paper.id
+        return conflicts, contradictions
+
+    def verify_identity(self, paper_id: str, data: PaperUpsertInput) -> None:
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ValueError("paper_id must not be blank")
+        normalized_paper_id = paper_id.strip()
+        existing = self.papers.get(normalized_paper_id)
+        if existing is None:
+            return
+        conflicts, contradictions = self._identity_conflicts(normalized_paper_id, existing, data)
+        if conflicts:
+            raise PaperIdentityConflictError(
+                normalized_paper_id,
+                conflicts,
+                contradictions=contradictions,
+            )
+
+    def set_pending_source(
+        self,
+        paper_id: str,
+        pending_source: PendingSource,
+        *,
+        status: PaperStatus | None = None,
+    ) -> PaperRecord | None:
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ValueError("paper_id must not be blank")
+        if status is not None and status not in {
+            "stub",
+            "queued",
+            "fetching",
+            "parsing",
+            "embedding",
+            "ready",
+            "failed",
+        }:
+            raise ValueError(f"Unknown paper status: {status!r}")
+        normalized_paper_id = paper_id.strip()
+        paper = self.papers.get(normalized_paper_id)
+        if paper is None:
+            return None
+        normalized_pending = normalize_pending_source(pending_source)
+        updates: dict[str, Any] = {
+            "pending_source": normalized_pending,
+            "updated_at": datetime.now(UTC).isoformat(),
+        }
+        if status is not None:
+            updates["status"] = status
+            updates["ingest_error"] = None
+        updated = replace(paper, **updates)
+        self.papers[updated.id] = updated
+        return updated
+
+    def clear_pending_source(self, paper_id: str) -> PaperRecord | None:
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ValueError("paper_id must not be blank")
+        paper = self.papers.get(paper_id.strip())
+        if paper is None:
+            return None
+        updated = replace(
+            paper,
+            pending_source=None,
+            updated_at=datetime.now(UTC).isoformat(),
+        )
+        self.papers[updated.id] = updated
+        return updated
+
+    def complete_pending_ingest(
+        self,
+        paper_id: str,
+        data: PaperUpsertInput,
+        *,
+        source: str,
+        source_url: str | None = None,
+        pdf_blob: str | None = None,
+    ) -> PaperRecord | None:
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ValueError("paper_id must not be blank")
+        normalized_paper_id = paper_id.strip()
+        existing = self.papers.get(normalized_paper_id)
+        if existing is None:
+            return None
+        conflicts, contradictions = self._identity_conflicts(normalized_paper_id, existing, data)
+        if conflicts:
+            raise PaperIdentityConflictError(
+                normalized_paper_id,
+                conflicts,
+                contradictions=contradictions,
+            )
+        normalized_source = self._clean_text(source)
+        if normalized_source is None:
+            raise ValueError("source must not be blank")
+        identifiers: dict[str, str | None] = {
+            "doi": normalize_doi(data.doi),
+            "arxiv_id": normalize_arxiv_id(data.arxiv_id),
+            "openalex_id": normalize_openalex_id(data.openalex_id),
+            "zotero_key": normalize_zotero_key(data.zotero_key),
+        }
+        updates: dict[str, Any] = {}
+        for identifier in IDENTIFIER_FIELDS:
+            value = identifiers[identifier]
+            if value is not None and not getattr(existing, identifier):
+                updates[identifier] = value
+        normalized_values: dict[str, object] = {
+            "title": self._clean_text(data.title),
+            "venue": self._clean_text(data.venue),
+            "year": self._clean_year(data.year),
+            "abstract": self._clean_text(data.abstract),
+        }
+        manual = set(existing.manual_fields)
+        for field_name in EDITABLE_FIELDS:
+            value = normalized_values[field_name]
+            if value is None:
+                continue
+            updates[f"auto_{field_name}"] = value
+            if field_name not in manual:
+                updates[field_name] = value
+        updates["source"] = normalized_source
+        external_ids = dict(existing.external_ids)
+        normalized_url = self._clean_text(source_url)
+        if normalized_source == "url" and normalized_url is not None:
+            external_ids["source_url"] = normalized_url
+        else:
+            external_ids.pop("source_url", None)
+        if data.external_ids:
+            for key, value in data.external_ids.items():
+                if key not in external_ids and value not in (None, ""):
+                    external_ids[key] = value
+        updates["external_ids"] = external_ids
+        if pdf_blob is not None:
+            normalized_blob = self._clean_text(pdf_blob)
+            if normalized_blob is None:
+                raise ValueError("pdf_blob must not be blank")
+            updates["pdf_blob"] = normalized_blob
+        updates["pending_source"] = None
+        updates["updated_at"] = datetime.now(UTC).isoformat()
+        updated = replace(existing, **updates)
         self.papers[updated.id] = updated
         return updated
 

@@ -15,7 +15,7 @@ parse and structure and still finish as ``ready`` without a ``pdf_blob``.
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.core.config import (
     DEFAULT_INGEST_DOWNLOAD_TIMEOUT_SECONDS,
@@ -24,10 +24,16 @@ from app.core.config import (
 )
 from app.graph.papers import (
     PaperConflictError,
+    PaperIdentityConflictError,
     PaperRecord,
     PaperRepositoryProtocol,
     PaperStatus,
     PaperUpsertInput,
+    PendingMetadata,
+    PendingSource,
+    normalize_arxiv_id,
+    normalize_doi,
+    normalize_openalex_id,
 )
 from app.graph.structure import StructureTargetNotFoundError, StructureValidationError
 from app.ingest.download import PdfDownloader
@@ -119,6 +125,8 @@ class IngestionJobHandler:
         if paper is None:
             raise PermanentJobError(f"Paper not found: {job.paper_id}")
         current = paper
+        pending = paper.pending_source
+        targeted = pending is not None
         stage: JobStage = "resolve"
         content_complete = False
         try:
@@ -130,13 +138,34 @@ class IngestionJobHandler:
                 max_metadata_bytes=self._max_metadata_bytes,
                 timeout=self._timeout,
             )
-            current = self._apply_metadata(current, resolution.metadata)
+            pending_metadata = (
+                _pending_metadata_to_metadata(pending.metadata) if pending is not None else None
+            )
+            pending_identifier = _pending_identifier_candidate(pending)
+            if targeted:
+                self._verify_identity(
+                    current.id,
+                    pending_metadata,
+                    pending_identifier,
+                    resolution.metadata,
+                )
+            else:
+                current = self._apply_metadata(current, resolution.metadata)
 
             # fetch (or decide the source is metadata-only)
             stage = "fetch"
-            pdf_blob = self._fetch(job, current, resolution)
+            pdf_blob = self._fetch(job, current, resolution, defer_commit=targeted)
             if pdf_blob is None:
                 # Metadata-only paper: no PDF, parse or structure stage.
+                if targeted and pending is not None:
+                    current = self._commit_targeted(
+                        current,
+                        pending,
+                        pending_metadata=pending_metadata,
+                        resolved_metadata=resolution.metadata,
+                        parsed_metadata=None,
+                        pdf_blob=None,
+                    )
                 content_complete = True
                 stage = "embed"
                 self._embed(job, current.id)
@@ -147,14 +176,35 @@ class IngestionJobHandler:
             # parse
             stage = "parse"
             self._job_service.update_stage(job.id, stage)
-            self._advance_paper_status(current.id, "parsing")
+            if not targeted:
+                self._advance_paper_status(current.id, "parsing")
             document = self._parse_pdf(pdf_blob)
 
             # structure
             stage = "structure"
             self._job_service.update_stage(job.id, stage)
-            current = self._apply_parsed_metadata(current, document.metadata)
-            self._write_structure(current.id, document)
+            parsed_metadata = _parsed_metadata_to_metadata(document.metadata)
+            if targeted and pending is not None:
+                self._verify_identity(
+                    current.id,
+                    pending_metadata,
+                    pending_identifier,
+                    resolution.metadata,
+                    parsed_metadata,
+                )
+                self._advance_paper_status(current.id, "parsing")
+                self._write_structure(current.id, document)
+                current = self._commit_targeted(
+                    current,
+                    pending,
+                    pending_metadata=pending_metadata,
+                    resolved_metadata=resolution.metadata,
+                    parsed_metadata=parsed_metadata,
+                    pdf_blob=pdf_blob,
+                )
+            else:
+                current = self._apply_parsed_metadata(current, document.metadata)
+                self._write_structure(current.id, document)
             content_complete = True
 
             # embed
@@ -164,6 +214,18 @@ class IngestionJobHandler:
             stage = "finalize"
             self._finalize(job, current.id)
         except Exception as exc:  # noqa: BLE001 - failures are classified and recorded
+            if targeted and isinstance(exc, PaperIdentityConflictError):
+                # Wrong source attachment: drop the pending request so retry cannot
+                # repeat it, and leave the target untouched (stub stays a stub).
+                restore_status = (
+                    pending.previous_status
+                    if pending is not None and pending.previous_status is not None
+                    else paper.status
+                )
+                self._papers.clear_pending_source(current.id)
+                if paper.status != restore_status:
+                    self._papers.update_status(current.id, restore_status)
+                raise PermanentJobError(str(exc)) from exc
             error = _translate_stage_error(stage, exc)
             self._record_failure(
                 current.id,
@@ -175,6 +237,70 @@ class IngestionJobHandler:
             if error is exc:
                 raise
             raise error from exc
+
+    def _verify_identity(self, paper_id: str, *candidates: PaperMetadata | None) -> None:
+        values: dict[str, list[str]] = {"doi": [], "arxiv_id": [], "openalex_id": []}
+        normalizers = {
+            "doi": normalize_doi,
+            "arxiv_id": normalize_arxiv_id,
+            "openalex_id": normalize_openalex_id,
+        }
+        for metadata in candidates:
+            if metadata is None:
+                continue
+            for identifier, normalizer in normalizers.items():
+                value = normalizer(getattr(metadata, identifier))
+                if value is not None and value not in values[identifier]:
+                    values[identifier].append(value)
+        conflicts: dict[str, str] = {}
+        contradictions: dict[str, list[str]] = {}
+        for identifier, candidate_values in values.items():
+            if len(candidate_values) > 1:
+                for value in candidate_values:
+                    conflicts[f"{identifier}={value}"] = paper_id
+                contradictions[identifier] = candidate_values
+        if conflicts:
+            raise PaperIdentityConflictError(
+                paper_id,
+                conflicts,
+                contradictions=contradictions,
+            )
+        merged = {
+            identifier: candidate_values[0]
+            for identifier, candidate_values in values.items()
+            if candidate_values
+        }
+        if merged:
+            self._papers.verify_identity(
+                paper_id,
+                PaperUpsertInput(
+                    doi=merged.get("doi"),
+                    arxiv_id=merged.get("arxiv_id"),
+                    openalex_id=merged.get("openalex_id"),
+                ),
+            )
+
+    def _commit_targeted(
+        self,
+        paper: PaperRecord,
+        pending: PendingSource,
+        *,
+        pending_metadata: PaperMetadata | None,
+        resolved_metadata: PaperMetadata,
+        parsed_metadata: PaperMetadata | None,
+        pdf_blob: str | None,
+    ) -> PaperRecord:
+        merged = _merge_metadata(pending_metadata, resolved_metadata, parsed_metadata)
+        updated = self._papers.complete_pending_ingest(
+            paper.id,
+            merged,
+            source=pending.source,
+            source_url=pending.value if pending.source == "url" else None,
+            pdf_blob=pdf_blob,
+        )
+        if updated is None:
+            raise PermanentJobError(f"Paper not found: {paper.id}")
+        return updated
 
     def _apply_metadata(self, paper: PaperRecord, metadata: PaperMetadata) -> PaperRecord:
         if not metadata.has_metadata():
@@ -224,24 +350,30 @@ class IngestionJobHandler:
         job: JobRecord,
         paper: PaperRecord,
         resolution: SourceResolution,
+        *,
+        defer_commit: bool = False,
     ) -> str | None:
         if resolution.pdf_url is not None:
             self._job_service.update_stage(job.id, "fetch")
-            self._advance_paper_status(paper.id, "fetching")
+            if not defer_commit:
+                self._advance_paper_status(paper.id, "fetching")
             blob_key = self._downloader.download(resolution.pdf_url)
-            self._papers.update_pdf_blob(paper.id, blob_key)
+            if not defer_commit:
+                self._papers.update_pdf_blob(paper.id, blob_key)
             return blob_key
         if resolution.pdf_blob is not None:
             self._job_service.update_stage(job.id, "fetch")
-            self._advance_paper_status(paper.id, "fetching")
-            if paper.pdf_blob != resolution.pdf_blob:
-                self._papers.update_pdf_blob(paper.id, resolution.pdf_blob)
+            if not defer_commit:
+                self._advance_paper_status(paper.id, "fetching")
+                if paper.pdf_blob != resolution.pdf_blob:
+                    self._papers.update_pdf_blob(paper.id, resolution.pdf_blob)
             return resolution.pdf_blob
         if resolution.pdf_optional:
             if paper.pdf_blob is not None:
                 # An identifier re-ingest can reuse a previously stored upload.
                 self._job_service.update_stage(job.id, "fetch")
-                self._advance_paper_status(paper.id, "fetching")
+                if not defer_commit:
+                    self._advance_paper_status(paper.id, "fetching")
                 return paper.pdf_blob
             return None
         raise PermanentJobError("Ingestion source did not provide a PDF")
@@ -317,6 +449,68 @@ class IngestionJobHandler:
             self._papers.update_status(paper_id, "ready")
             return
         self._papers.update_status(paper_id, "failed", ingest_error=message)
+
+
+def _pending_metadata_to_metadata(metadata: PendingMetadata | None) -> PaperMetadata | None:
+    if metadata is None:
+        return None
+    converted = PaperMetadata(
+        title=metadata.title,
+        venue=metadata.venue,
+        year=metadata.year,
+        abstract=metadata.abstract,
+        doi=metadata.doi,
+        arxiv_id=metadata.arxiv_id,
+        openalex_id=metadata.openalex_id,
+    )
+    return converted if converted.has_metadata() else None
+
+
+def _pending_identifier_candidate(pending: PendingSource | None) -> PaperMetadata | None:
+    if (
+        pending is None
+        or pending.source != "identifier"
+        or pending.identifier_kind is None
+        or pending.value is None
+    ):
+        return None
+    return PaperMetadata(**{pending.identifier_kind: pending.value})
+
+
+def _parsed_metadata_to_metadata(metadata: ParsedMetadata) -> PaperMetadata:
+    return PaperMetadata(
+        title=metadata.title,
+        venue=metadata.venue,
+        year=metadata.year,
+        abstract=metadata.abstract,
+        doi=metadata.doi,
+        arxiv_id=metadata.arxiv_id,
+        openalex_id=None,
+    )
+
+
+def _merge_metadata(*candidates: PaperMetadata | None) -> PaperUpsertInput:
+    def pick(attribute: str) -> Any:
+        for metadata in reversed(candidates):
+            if metadata is None:
+                continue
+            value = getattr(metadata, attribute)
+            if value is None:
+                continue
+            if isinstance(value, str) and not value.strip():
+                continue
+            return value
+        return None
+
+    return PaperUpsertInput(
+        title=pick("title"),
+        venue=pick("venue"),
+        year=pick("year"),
+        abstract=pick("abstract"),
+        doi=pick("doi"),
+        arxiv_id=pick("arxiv_id"),
+        openalex_id=pick("openalex_id"),
+    )
 
 
 def _translate_stage_error(stage: JobStage, exc: BaseException) -> BaseException:

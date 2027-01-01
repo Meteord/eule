@@ -10,8 +10,11 @@ from app.graph.papers import (
     AuthorRecord,
     InvalidManualFieldError,
     PaperConflictError,
+    PaperIdentityConflictError,
     PapersRepository,
     PaperUpsertInput,
+    PendingMetadata,
+    PendingSource,
 )
 from app.graph.schema import apply_schema
 
@@ -591,3 +594,71 @@ def test_apply_automatic_metadata_updates_by_id_without_duplicating_or_overwriti
     assert unchanged is not None
     assert unchanged.arxiv_id == "2101.00001"
     assert repository.apply_automatic_metadata("missing", PaperUpsertInput(title="x")) is None
+
+
+def test_pending_source_roundtrip_and_verified_commit(
+    repository: PapersRepository, neo4j_client: Neo4jClient
+) -> None:
+    stub = repository.upsert(
+        PaperUpsertInput(title="Stub", doi="10.1000/stub", status="stub")
+    ).paper
+    manual = repository.update_manual_metadata(stub.id, {"title": "Manual title"})
+    assert manual is not None
+    pending = PendingSource(
+        source="upload",
+        pdf_blob="a" * 64,
+        metadata=PendingMetadata(title="Form title", venue="Form venue", year=2024),
+        previous_status="stub",
+    )
+    queued = repository.set_pending_source(stub.id, pending, status="queued")
+    assert queued is not None
+    assert queued.status == "queued"
+    assert queued.source is None
+    assert queued.doi == "10.1000/stub"
+    assert queued.pdf_blob is None
+    assert queued.pending_source == pending
+
+    raw = neo4j_client.query(
+        "MATCH (p:Paper {id: $id}) RETURN p.pending_source AS pending_source",
+        {"id": stub.id},
+    )
+    assert isinstance(raw[0]["pending_source"], str)
+    assert "upload" in raw[0]["pending_source"]
+
+    with pytest.raises(PaperIdentityConflictError) as contradiction:
+        repository.verify_identity(stub.id, PaperUpsertInput(doi="10.1000/other"))
+    assert contradiction.value.details["paper_id"] == stub.id
+
+    other = repository.upsert(
+        PaperUpsertInput(title="Other", arxiv_id="2101.00002", status="ready")
+    ).paper
+    with pytest.raises(PaperIdentityConflictError) as owned:
+        repository.verify_identity(stub.id, PaperUpsertInput(arxiv_id="2101.00002"))
+    assert owned.value.details["paper_id"] == other.id
+    assert owned.value.details["paper_ids"] == [other.id]
+
+    completed = repository.complete_pending_ingest(
+        stub.id,
+        PaperUpsertInput(
+            title="Parsed title",
+            venue="Parsed venue",
+            year=2024,
+            doi="10.1000/stub",
+            arxiv_id="2101.00001",
+        ),
+        source="upload",
+        pdf_blob="a" * 64,
+    )
+    assert completed is not None
+    assert completed.pending_source is None
+    assert completed.source == "upload"
+    assert completed.pdf_blob == "a" * 64
+    assert completed.doi == "10.1000/stub"
+    assert completed.arxiv_id == "2101.00001"
+    assert completed.title == "Manual title"
+    assert completed.manual_fields == ("title",)
+    assert completed.auto_title == "Parsed title"
+    assert completed.venue == "Parsed venue"
+    cleared = repository.clear_pending_source(stub.id)
+    assert cleared is not None
+    assert cleared.pending_source is None

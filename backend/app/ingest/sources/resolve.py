@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.graph.papers import PaperRecord
+from app.graph.papers import PaperRecord, PendingSource
 from app.ingest.http import HttpClient, validate_http_url
 from app.ingest.sources.arxiv import ArxivSourceAdapter
 from app.ingest.sources.base import (
@@ -42,7 +42,43 @@ class SourceResolver:
         self._openalex = openalex or OpenAlexSourceAdapter()
         self._arxiv = arxiv or ArxivSourceAdapter()
 
+    def for_pending_source(self, pending_source: PendingSource) -> ResolvedSource:
+        if pending_source.source == "upload":
+            return ResolvedSource(
+                adapter=self._upload,
+                request=SourceRequest(
+                    source="upload",
+                    pdf_blob=pending_source.pdf_blob,
+                ),
+            )
+        if pending_source.source == "url":
+            if not isinstance(pending_source.value, str) or not pending_source.value.strip():
+                raise PermanentJobError("Pending URL source is missing its URL")
+            try:
+                normalized_url = validate_http_url(pending_source.value)
+            except ValueError as exc:
+                raise PermanentJobError(str(exc)) from exc
+            return ResolvedSource(
+                adapter=self._url,
+                request=SourceRequest(source="url", value=normalized_url),
+            )
+        kind = pending_source.identifier_kind
+        value = pending_source.value
+        if kind not in ("doi", "arxiv_id", "openalex_id") or not value:
+            raise PermanentJobError("Pending identifier source is incomplete")
+        adapter = self._arxiv if kind == "arxiv_id" else self._openalex
+        return ResolvedSource(
+            adapter=adapter,
+            request=SourceRequest(
+                source="identifier",
+                identifier_kind=kind,
+                value=value,
+            ),
+        )
+
     def for_paper(self, paper: PaperRecord) -> ResolvedSource:
+        if paper.pending_source is not None:
+            return self.for_pending_source(paper.pending_source)
         source_url = paper.external_ids.get(SOURCE_URL_EXTERNAL_ID)
         if paper.source == "upload":
             return ResolvedSource(

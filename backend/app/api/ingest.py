@@ -12,9 +12,12 @@ from app.api.dependencies import get_blob_store, get_job_service, get_papers_rep
 from app.api.errors import ApiError, ErrorResponse, sanitized_validation_errors
 from app.core.config import DEFAULT_INGEST_MAX_PDF_BYTES
 from app.graph.papers import (
+    PaperRecord,
     PaperRepositoryProtocol,
     PaperStatus,
     PaperUpsertInput,
+    PendingMetadata,
+    PendingSource,
 )
 from app.ingest.http import validate_http_url
 from app.ingest.identifiers import InvalidIdentifierError, parse_identifier
@@ -35,6 +38,10 @@ class PaperIngestResponse(BaseModel):
     paper_id: str
     job_id: str
     status: PaperStatus
+
+
+class PaperIngestOutcomeResponse(PaperIngestResponse):
+    outcome: Literal["created", "continued"]
 
 
 class IngestJsonRequest(BaseModel):
@@ -94,7 +101,7 @@ def _upsert_and_enqueue(
     job_service: JobService,
     data: PaperUpsertInput,
     pdf_blob: str | None = None,
-) -> PaperIngestResponse:
+) -> PaperIngestOutcomeResponse:
     result = papers.upsert(data)
     paper = result.paper
     if pdf_blob is not None:
@@ -107,10 +114,11 @@ def _upsert_and_enqueue(
         updated_paper = papers.update_status(paper.id, "queued")
         if updated_paper is not None:
             paper = updated_paper
-    return PaperIngestResponse(
+    return PaperIngestOutcomeResponse(
         paper_id=paper.id,
         job_id=enqueued.job.id,
         status=paper.status,
+        outcome="created" if result.created else "continued",
     )
 
 
@@ -119,7 +127,7 @@ def _ingest_identifier(
     *,
     papers: PaperRepositoryProtocol,
     job_service: JobService,
-) -> PaperIngestResponse:
+) -> PaperIngestOutcomeResponse:
     try:
         parsed = parse_identifier(raw_identifier)
     except InvalidIdentifierError as exc:
@@ -141,7 +149,7 @@ def _ingest_url(
     *,
     papers: PaperRepositoryProtocol,
     job_service: JobService,
-) -> PaperIngestResponse:
+) -> PaperIngestOutcomeResponse:
     try:
         url = validate_http_url(raw_url)
     except ValueError as exc:
@@ -211,6 +219,112 @@ def _form_upload_metadata(form: Any) -> UploadMetadataRequest:
         raise _json_validation_error(exc) from exc
 
 
+def _ensure_target_eligible(paper: PaperRecord, job_service: JobService) -> None:
+    active = job_service.get_active_job(paper.id)
+    if active is not None:
+        raise ApiError(
+            409,
+            "active_job",
+            "Paper already has an active ingestion job",
+            {"paper_id": paper.id, "job_id": active.id},
+        )
+    if paper.status not in ("stub", "failed"):
+        raise ApiError(
+            409,
+            "paper_not_eligible",
+            "Only stub or failed papers can be targeted for ingestion",
+            {
+                "paper_id": paper.id,
+                "status": paper.status,
+                "allowed_statuses": ["stub", "failed"],
+            },
+        )
+
+
+def _validated_identifier_pending(
+    raw_identifier: str,
+    *,
+    papers: PaperRepositoryProtocol,
+    target: PaperRecord,
+) -> PendingSource:
+    try:
+        parsed = parse_identifier(raw_identifier)
+    except InvalidIdentifierError as exc:
+        raise _validation_error(
+            "Invalid identifier",
+            [{"loc": ["body", "value"], "msg": str(exc), "type": "value_error"}],
+        ) from exc
+    if parsed.kind == "doi":
+        candidate = PaperUpsertInput(doi=parsed.value)
+    elif parsed.kind == "arxiv_id":
+        candidate = PaperUpsertInput(arxiv_id=parsed.value)
+    else:
+        candidate = PaperUpsertInput(openalex_id=parsed.value)
+    papers.verify_identity(target.id, candidate)
+    return PendingSource(
+        source="identifier",
+        value=parsed.value,
+        identifier_kind=parsed.kind,
+        previous_status=target.status,
+    )
+
+
+def _validated_url_pending(raw_url: str, *, target: PaperRecord) -> PendingSource:
+    try:
+        url = validate_http_url(raw_url)
+    except ValueError as exc:
+        raise _validation_error(
+            "Invalid URL",
+            [{"loc": ["body", "value"], "msg": str(exc), "type": "value_error"}],
+        ) from exc
+    return PendingSource(source="url", value=url, previous_status=target.status)
+
+
+def _pending_metadata_from_upload(metadata: UploadMetadataRequest) -> PendingMetadata | None:
+    pending = PendingMetadata(
+        title=metadata.title,
+        venue=metadata.venue,
+        year=metadata.year,
+        abstract=metadata.abstract,
+        doi=metadata.doi,
+        arxiv_id=metadata.arxiv_id,
+        openalex_id=metadata.openalex_id,
+    )
+    return None if pending.is_empty() else pending
+
+
+def _queue_targeted_ingest(
+    *,
+    paper: PaperRecord,
+    pending_source: PendingSource,
+    papers: PaperRepositoryProtocol,
+    job_service: JobService,
+) -> PaperIngestResponse:
+    updated = papers.set_pending_source(paper.id, pending_source, status="queued")
+    if updated is None:
+        raise ApiError(500, "internal_error", "Paper disappeared during ingestion intake")
+    enqueued = job_service.enqueue_ingestion(paper.id)
+    if not enqueued.created:
+        # Another intake created an active job concurrently. Restore the original
+        # target state so the active job's pending source is never replaced.
+        if paper.pending_source is not None:
+            papers.set_pending_source(paper.id, paper.pending_source)
+        else:
+            papers.clear_pending_source(paper.id)
+        papers.update_status(paper.id, paper.status, ingest_error=paper.ingest_error)
+        raise ApiError(
+            409,
+            "active_job",
+            "Paper already has an active ingestion job",
+            {"paper_id": paper.id, "job_id": enqueued.job.id},
+        )
+    return PaperIngestResponse(
+        paper_id=updated.id,
+        job_id=enqueued.job.id,
+        status=updated.status,
+    )
+
+
 @router.post(
     "/papers/{paper_id}/reingest",
     status_code=202,
@@ -240,9 +354,190 @@ def reingest_paper(
 
 
 @router.post(
-    "/papers/ingest",
+    "/papers/{paper_id}/ingest",
     status_code=202,
     response_model=PaperIngestResponse,
+    summary="Ingest a supplied source into an existing stub or failed paper",
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        413: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {
+                            "file": {"type": "string", "format": "binary"},
+                            "title": {"type": "string"},
+                            "venue": {"type": "string"},
+                            "year": {"type": "integer"},
+                            "abstract": {"type": "string"},
+                            "doi": {"type": "string"},
+                            "arxiv_id": {"type": "string"},
+                            "openalex_id": {"type": "string"},
+                        },
+                    },
+                },
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["source", "value"],
+                        "additionalProperties": False,
+                        "properties": {
+                            "source": {"type": "string", "enum": ["url", "identifier"]},
+                            "value": {"type": "string"},
+                        },
+                    }
+                },
+            },
+        }
+    },
+)
+async def ingest_paper_target(
+    paper_id: str,
+    request: Request,
+    papers: Annotated[PaperRepositoryProtocol, Depends(get_papers_repository)],
+    job_service: Annotated[JobService, Depends(get_job_service)],
+    blob_store: Annotated[BlobStore, Depends(get_blob_store)],
+) -> PaperIngestResponse:
+    paper = papers.get(paper_id)
+    if paper is None:
+        raise ApiError(404, "not_found", "Paper not found", {"id": paper_id})
+    _ensure_target_eligible(paper, job_service)
+    content_type = request.headers.get("content-type", "")
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    settings = getattr(request.app.state, "settings", None)
+    max_pdf_bytes = (
+        settings.ingest_max_pdf_bytes if settings is not None else DEFAULT_INGEST_MAX_PDF_BYTES
+    )
+
+    if media_type == "application/json":
+        try:
+            payload = await request.json()
+        except Exception as exc:  # noqa: BLE001 - malformed JSON is a client error
+            raise _validation_error("Request body must be valid JSON") from exc
+        try:
+            parsed = IngestJsonRequest.model_validate(payload)
+        except ValidationError as exc:
+            raise _json_validation_error(exc) from exc
+        if parsed.source == "url":
+            pending = _validated_url_pending(parsed.value, target=paper)
+        else:
+            pending = _validated_identifier_pending(
+                parsed.value,
+                papers=papers,
+                target=paper,
+            )
+        return _queue_targeted_ingest(
+            paper=paper,
+            pending_source=pending,
+            papers=papers,
+            job_service=job_service,
+        )
+
+    if media_type in ("multipart/form-data", "application/x-www-form-urlencoded"):
+        try:
+            form = await request.form()
+        except Exception as exc:  # noqa: BLE001 - malformed form is a client error
+            raise _validation_error("Request form data is invalid") from exc
+        upload = form.get("file")
+        if upload is None:
+            upload = form.get("pdf")
+        if upload is not None and hasattr(upload, "file") and hasattr(upload, "filename"):
+            metadata = _form_upload_metadata(form)
+            papers.verify_identity(
+                paper.id,
+                PaperUpsertInput(
+                    title=metadata.title,
+                    venue=metadata.venue,
+                    year=metadata.year,
+                    abstract=metadata.abstract,
+                    doi=metadata.doi,
+                    arxiv_id=metadata.arxiv_id,
+                    openalex_id=metadata.openalex_id,
+                ),
+            )
+            blob_key = await _store_upload(
+                upload,
+                blob_store=blob_store,
+                max_pdf_bytes=max_pdf_bytes,
+            )
+            pending = PendingSource(
+                source="upload",
+                pdf_blob=blob_key,
+                metadata=_pending_metadata_from_upload(metadata),
+                previous_status=paper.status,
+            )
+            return _queue_targeted_ingest(
+                paper=paper,
+                pending_source=pending,
+                papers=papers,
+                job_service=job_service,
+            )
+        url_value = form.get("url")
+        identifier_value = form.get("identifier")
+        if isinstance(url_value, str) and url_value.strip():
+            pending = _validated_url_pending(url_value, target=paper)
+            return _queue_targeted_ingest(
+                paper=paper,
+                pending_source=pending,
+                papers=papers,
+                job_service=job_service,
+            )
+        if isinstance(identifier_value, str) and identifier_value.strip():
+            pending = _validated_identifier_pending(
+                identifier_value,
+                papers=papers,
+                target=paper,
+            )
+            return _queue_targeted_ingest(
+                paper=paper,
+                pending_source=pending,
+                papers=papers,
+                job_service=job_service,
+            )
+        source = form.get("source")
+        value = form.get("value")
+        if isinstance(source, str) and source in ("url", "identifier") and isinstance(value, str):
+            pending = (
+                _validated_url_pending(value, target=paper)
+                if source == "url"
+                else _validated_identifier_pending(value, papers=papers, target=paper)
+            )
+            return _queue_targeted_ingest(
+                paper=paper,
+                pending_source=pending,
+                papers=papers,
+                job_service=job_service,
+            )
+        raise _validation_error(
+            "Provide a PDF file, a URL or an identifier",
+            [
+                {
+                    "loc": ["body"],
+                    "msg": "Provide multipart field 'file', 'url' or 'identifier'",
+                    "type": "value_error",
+                }
+            ],
+        )
+
+    raise ApiError(
+        415,
+        "unsupported_media_type",
+        "Use multipart/form-data for PDF uploads or application/json for URL/identifier requests",
+    )
+
+
+@router.post(
+    "/papers/ingest",
+    status_code=202,
+    response_model=PaperIngestOutcomeResponse,
     summary="Create or reuse a paper and enqueue ingestion",
     responses={
         409: {"model": ErrorResponse},
@@ -289,7 +584,7 @@ async def ingest_paper(
     papers: Annotated[PaperRepositoryProtocol, Depends(get_papers_repository)],
     job_service: Annotated[JobService, Depends(get_job_service)],
     blob_store: Annotated[BlobStore, Depends(get_blob_store)],
-) -> PaperIngestResponse:
+) -> PaperIngestOutcomeResponse:
     content_type = request.headers.get("content-type", "")
     media_type = content_type.split(";", 1)[0].strip().lower()
     settings = getattr(request.app.state, "settings", None)

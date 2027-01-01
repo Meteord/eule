@@ -10,7 +10,7 @@ from app.core.config import Settings
 from app.graph.categories import CategoriesRepository, CategoryCreateInput
 from app.graph.driver import Neo4jClient
 from app.graph.notes import NoteCreateInput, NoteParent, NotesRepository
-from app.graph.papers import PapersRepository, PaperUpsertInput
+from app.graph.papers import PapersRepository, PaperUpsertInput, PendingSource
 from app.graph.ratings import RatingsRepository
 from app.graph.schema import LOCAL_USER_ID, apply_schema
 from app.graph.structure import PaperStructureRepository
@@ -406,3 +406,162 @@ def test_ingestion_pipeline_reaches_ready_and_reingest_preserves_user_data(
     )[0]
     assert len(figure_vector_after["text_vector"]) == 4
     assert len(figure_vector_after["image_vector"]) == 4
+
+
+def test_targeted_ingest_upgrades_stub_and_preserves_user_data(
+    neo4j_client: Neo4jClient, tmp_path: Path
+) -> None:
+    apply_schema(neo4j_client)
+    blob_store = FilesystemBlobStore(tmp_path / "blobs")
+    papers = PapersRepository(neo4j_client)
+    structure = PaperStructureRepository(neo4j_client)
+    notes = NotesRepository(neo4j_client)
+    categories = CategoriesRepository(neo4j_client)
+    ratings = RatingsRepository(neo4j_client)
+    settings = _settings()
+    pipeline = build_document_parsing_pipeline(
+        settings=settings,
+        blob_store=blob_store,
+        transport=FakeGrobidTransport(response=GrobidResponse(status_code=200, body=TEI_FIXTURE)),
+        ocr_transport=FakeMistralOcrTransport(
+            response=MistralOcrResponse(status_code=200, body=b"{}")
+        ),
+        ocr_sleep=lambda _: None,
+    )
+    service = JobService(
+        JobStore(tmp_path / "queue.db"),
+        FakeScheduler(),
+        max_attempts=3,
+        retry_base_delay_seconds=10.0,
+        retry_max_delay_seconds=60.0,
+        clock=FakeClock(),
+    )
+    handler = IngestionJobHandler(
+        papers_repository=papers,
+        blob_store=blob_store,
+        job_service=service,
+        http=FakeHttpClient(),
+        source_resolver=SourceResolver(),
+        parsing_pipeline=pipeline,
+        structure_writer=structure,
+        citation_resolver=ReferenceCitationResolver(papers),
+        chunking_config=ChunkingConfig(target_tokens=30, overlap_tokens=5),
+        max_pdf_bytes=1024 * 1024,
+        max_metadata_bytes=1024 * 1024,
+        timeout=5.0,
+    )
+
+    existing_ref = papers.upsert(
+        PaperUpsertInput(title="Existing reference", doi="10.1000/ref.001", status="ready")
+    ).paper
+    citing_paper = papers.upsert(PaperUpsertInput(title="Citing paper", status="ready")).paper
+    stub = papers.upsert(
+        PaperUpsertInput(
+            title="Stub title",
+            doi="10.1000/eule.2024.001",
+            status="stub",
+        )
+    ).paper
+    manual = papers.update_manual_metadata(stub.id, {"title": "Manual stub title"})
+    assert manual is not None
+    category = categories.create(CategoryCreateInput(name="Preserved targeted topic"))
+    categories.add_membership("paper", stub.id, category.id)
+    ratings.set_rating("paper", stub.id, 5, user_id=LOCAL_USER_ID)
+    note = notes.create(
+        NoteCreateInput(
+            kind="note",
+            title="Stub note",
+            body="Stub note body",
+            parent=NoteParent(type="paper", id=stub.id),
+            citations=(existing_ref.id,),
+        ),
+        user_id=LOCAL_USER_ID,
+    )
+    assert structure.add_manual_citation(stub.id, existing_ref.id, context="stub outgoing manual")
+    assert structure.add_manual_citation(
+        citing_paper.id, stub.id, context="incoming citation to stub"
+    )
+
+    blob_key = blob_store.put_bytes(BORN_DIGITAL_PDF)
+    pending = PendingSource(
+        source="upload",
+        pdf_blob=blob_key,
+        previous_status="stub",
+    )
+    queued = papers.set_pending_source(stub.id, pending, status="queued")
+    assert queued is not None
+    assert queued.pending_source is not None
+    assert queued.pending_source.source == "upload"
+    job = service.enqueue_ingestion(stub.id).job
+
+    finished = service.execute_job(job.id, handler)
+
+    assert finished is not None
+    assert finished.state == "succeeded"
+    assert finished.stage == "finalize"
+    upgraded = papers.get(stub.id)
+    assert upgraded is not None
+    assert upgraded.id == stub.id
+    assert upgraded.status == "ready"
+    assert upgraded.pending_source is None
+    assert upgraded.source == "upload"
+    assert upgraded.pdf_blob == blob_key
+    assert upgraded.title == "Manual stub title"
+    assert upgraded.auto_title == "Fixture Paper on Structured Parsing"
+    assert upgraded.manual_fields == ("title",)
+    assert upgraded.doi == "10.1000/eule.2024.001"
+    assert upgraded.arxiv_id == "2101.00001"
+
+    section_rows = _rows(
+        neo4j_client,
+        "MATCH (p:Paper {id: $paper_id})-[:HAS_SECTION]->(s:Section) RETURN count(s) AS count",
+        {"paper_id": stub.id},
+    )
+    assert section_rows[0]["count"] == 6
+    assert categories.category_ids_for_target("paper", stub.id) == (category.id,)
+    rating = ratings.get_rating("paper", stub.id, user_id=LOCAL_USER_ID)
+    assert rating is not None and rating.relevance == 5
+    note_rows = _rows(
+        neo4j_client,
+        "MATCH (n:Note {id: $note_id})-[:PART_OF]->(parent) "
+        "RETURN parent.id AS parent_id, labels(parent) AS labels",
+        {"note_id": note.id},
+    )
+    assert len(note_rows) == 1
+    assert note_rows[0]["parent_id"] == stub.id
+    assert "Paper" in note_rows[0]["labels"]
+    note_citations = _rows(
+        neo4j_client,
+        "MATCH (n:Note {id: $note_id})-[:CITES]->(t:Paper) RETURN t.id AS target_id",
+        {"note_id": note.id},
+    )
+    assert [row["target_id"] for row in note_citations] == [existing_ref.id]
+
+    outgoing = {
+        (row["target_id"], row["source"], row["context"])
+        for row in _rows(
+            neo4j_client,
+            "MATCH (p:Paper {id: $id})-[r:CITES]->(t:Paper) "
+            "RETURN t.id AS target_id, r.source AS source, r.context AS context",
+            {"id": stub.id},
+        )
+    }
+    assert (
+        existing_ref.id,
+        "manual",
+        "stub outgoing manual",
+    ) in outgoing
+    incoming = {
+        (row["source_id"], row["source"], row["context"])
+        for row in _rows(
+            neo4j_client,
+            "MATCH (s:Paper)-[r:CITES]->(p:Paper {id: $id}) "
+            "RETURN s.id AS source_id, r.source AS source, r.context AS context",
+            {"id": stub.id},
+        )
+    }
+    assert (
+        citing_paper.id,
+        "manual",
+        "incoming citation to stub",
+    ) in incoming
