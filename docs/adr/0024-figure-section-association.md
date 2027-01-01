@@ -1,6 +1,6 @@
 # 0024. Figure-to-section association for inline placement
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2027-01-01
 
 ## Context
@@ -19,7 +19,7 @@ Parser output does not currently provide a reliable section association:
 2. **Add page ranges to `Section` and infer placement from page/bbox.** Store optional `page_start`/`page_end` on `Section` and associate figures on the same page. This is coarse: a page can contain several sections and figures, multi-column reading order is ambiguous, and GROBID does not reliably report coordinates for every section boundary. It still provides no position within section text.
 3. **Add an optional derived placement anchor on `Figure`.** Keep `Paper HAS_FIGURE`, and record section-relative placement only when a parser can determine it, for example optional derived scalar properties (`section_order`, `anchor_char` in the normalized section-text coordinate system) or an optional `Section HAS_FIGURE {anchor_char}` edge. The UI renders a figure at that offset when present and falls back to outline/paper-level anchors when absent. GROBID can populate it best-effort from TEI nesting and document order; the OCR/PyMuPDF path would leave it absent or only section-level unless new text-block mapping is added.
 
-## Decision (proposed)
+## Decision
 
 Adopt option 1 for the first iteration: keep figures anchored to the paper with ordered anchors in the outline, and do not add section page/character ranges or a figure-to-section edge yet. Revisit inline placement after frontend feedback, at which point option 3 is the preferred shape because it is additive, degrades gracefully when a parser cannot locate a figure, and stays compatible with derived-content re-ingest. Option 2 is not recommended: it adds schema surface for a coarse approximation without answering exact placement.
 

@@ -27,7 +27,7 @@ Decisions are recorded following [ADR 0001](0001-record-architecture-decisions.m
 | [0021](0021-llm-provider-boundary.md)                 | LLM provider boundary for API-based models                               | Accepted                                                 |
 | [0022](0022-agentic-graph-rag.md)                     | Agentic Graph RAG: bounded, read-only graph exploration                  | Accepted                                                 |
 | [0023](0023-pydantic-ai-llm-layer.md)                 | Use PydanticAI for the LLM layer and agent runtime                       | Accepted                                                 |
-| [0024](0024-figure-section-association.md)            | Figure-to-section association for inline placement                       | Proposed                                                 |
+| [0024](0024-figure-section-association.md)            | Figure-to-section association for inline placement                       | Accepted                                                 |
 
 ## Adding a decision
 
