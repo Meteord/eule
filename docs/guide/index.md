@@ -8,7 +8,7 @@ description: What Eule is and the concepts it is built on.
 Eule is a research knowledge base for one or two researchers. It stores papers and their metadata in a knowledge graph, extracts structured content (sections, figures, references), and makes it searchable through hybrid full-text and vector retrieval. On top of that, researchers add notes, annotations, categories and ratings.
 
 ::: info Under active development
-Eule is at the foundation stage. These pages describe the first iteration as designed in the [architecture](../architecture.md); the UI and API arrive as the backend and frontend are scaffolded.
+Eule is at the foundation stage. These pages describe the first iteration as designed in the [architecture](../architecture.md); the backend API exists and the frontend app shell is scaffolded, with feature pages arriving as the frontend is built out.
 :::
 
 ## The building blocks

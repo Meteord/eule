@@ -23,7 +23,7 @@
 
 Eule stores papers and their metadata in a Neo4j knowledge graph, parses PDFs into sections, chunks and figures, and lets you add notes, annotations, categories and ratings. Everything is searchable through hybrid full-text and vector retrieval, including figures by both caption and visual content. See the [documentation site](https://meteord.github.io/eule/) for the user guide, operations and architecture.
 
-> **Status:** foundation. The architecture and ADRs are in place; the backend foundation is being built and the frontend is not yet scaffolded. See [AGENTS.md](AGENTS.md) for conventions and commands.
+> **Status:** foundation. The architecture and ADRs are in place; the backend API and tests exist, and the frontend is scaffolded with the app shell and placeholder pages. Feature pages are in progress. See [AGENTS.md](AGENTS.md) for conventions and commands.
 
 ## Documentation
 
@@ -36,6 +36,22 @@ pnpm dev        # http://localhost:5174/eule/
 ```
 
 `pnpm build`, `pnpm check:links` and `pnpm lint` run the same checks as CI. See [docs/development/docs.md](docs/development/docs.md) for how the site is laid out.
+
+## Frontend
+
+The SPA lives in `frontend/` (Vue 3, Vite, TypeScript, Vuetify 3, Vue Router, `@tanstack/vue-query`; no Pinia or Tailwind). Start the API on `:8000` first (see [docs/operations/local-stack.md](docs/operations/local-stack.md)), then:
+
+```bash
+cd frontend
+pnpm install
+pnpm dev        # http://localhost:5173, proxies /api to http://localhost:8000
+pnpm test
+pnpm lint
+pnpm typecheck
+pnpm build
+```
+
+See [docs/development/frontend.md](docs/development/frontend.md) for the layout, API client conventions and testing setup.
 
 ## Development setup
 

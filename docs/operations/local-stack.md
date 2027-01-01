@@ -35,7 +35,7 @@ GROBID loads its models on first start, so allow a long warm-up before the healt
 
 ## Run the host processes
 
-From the repository root (see [AGENTS.md](https://github.com/Meteord/eule/blob/main/AGENTS.md)). The frontend and worker commands describe the target layout; the backend API and its tests exist already.
+From the repository root (see [AGENTS.md](https://github.com/Meteord/eule/blob/main/AGENTS.md)). The backend API and frontend exist already; see [Frontend](../development/frontend.md) for the SPA commands and conventions.
 
 ```bash
 # Backend API on :8000
