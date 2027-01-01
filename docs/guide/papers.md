@@ -46,7 +46,7 @@ The read-side content API serves everything needed to render a paper:
 - `GET /api/v1/papers/{id}/outline` lists ordered sections and figure anchors (`image_url` is `null` when a figure has no crop).
 - `GET /api/v1/sections/{id}` returns the reconstructed canonical section `text` without duplicated chunk overlap plus the ordered chunks and their character spans.
 - `GET /api/v1/figures/{id}` returns caption, OCR text, page, bounding box and `image_url`; `GET /api/v1/figures/{id}/image` streams the PNG crop.
-- `GET /api/v1/papers/{id}/pdf` streams the stored PDF with a strong content-hash `ETag`, `If-None-Match` caching and single byte-range requests.
+- `GET /api/v1/papers/{id}/pdf` streams the stored PDF with a strong content-hash `ETag`, `If-None-Match` caching, `HEAD` metadata requests and single byte-range requests (with `If-Range` validation).
 - `GET /api/v1/papers/{id}/references` and `GET /api/v1/papers/{id}/citations` list outgoing and incoming citations with `parsed` or `manual` provenance and `limit`/`offset` pagination.
 
 Streamed blobs never expose storage keys, blob directories or filesystem paths in responses. Missing papers, sections, figures and blobs return the standard `404` error envelope.

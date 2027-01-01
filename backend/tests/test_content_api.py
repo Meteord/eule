@@ -756,3 +756,129 @@ def test_corrupt_pdf_returns_500_envelope_without_paths(tmp_path: Path) -> None:
     assert response.json()["error"]["code"] == "blob_corrupt"
     assert response.json()["error"]["details"] == {"paper_id": PDF_ID}
     assert str(tmp_path) not in response.text
+
+
+def test_head_pdf_returns_headers_closes_handle_and_does_not_stream(tmp_path: Path) -> None:
+    pdf_bytes = b"%PDF-1.7\n" + b"head-check" * 1000
+    store = FilesystemBlobStore(tmp_path / "blobs")
+    key = store.put_bytes(pdf_bytes)
+    tracking = _TrackingBlobStore(store)
+    paper = make_paper_record(paper_id=PDF_ID, pdf_blob=key, status="ready")
+    client, _ = _blob_app(tmp_path, paper=paper, store=cast(BlobStore, tracking))
+
+    with client:
+        full = client.head(f"/api/v1/papers/{PDF_ID}/pdf")
+        partial = client.head(
+            f"/api/v1/papers/{PDF_ID}/pdf",
+            headers={"Range": "bytes=0-9"},
+        )
+
+    assert full.status_code == 200
+    assert full.headers["content-type"].startswith("application/pdf")
+    assert full.headers["etag"] == f'"{key}"'
+    assert full.headers["accept-ranges"] == "bytes"
+    assert full.headers["content-length"] == str(len(pdf_bytes))
+    assert full.content == b""
+
+    assert partial.status_code == 206
+    assert partial.headers["content-range"] == f"bytes 0-9/{len(pdf_bytes)}"
+    assert partial.headers["content-length"] == "10"
+    assert partial.content == b""
+
+    assert tracking.reads == []
+    assert len(tracking.handles) == 2
+    assert all(handle.closed for handle in tracking.handles)
+
+
+def test_range_edge_cases_and_if_range_handling(tmp_path: Path) -> None:
+    pdf_bytes = b"%PDF-1.7\n" + bytes(range(256)) * 300
+    store = FilesystemBlobStore(tmp_path / "blobs")
+    key = store.put_bytes(pdf_bytes)
+    paper = make_paper_record(paper_id=PDF_ID, pdf_blob=key, status="ready")
+    client, _ = _blob_app(tmp_path, paper=paper, store=store)
+
+    with client:
+        invalid_headers = [
+            "bytes=0-1,4-5",
+            "items=0-1",
+            "bytes=5",
+            "bytes=9-2",
+            "bytes=-0",
+        ]
+        invalid = [
+            client.get(f"/api/v1/papers/{PDF_ID}/pdf", headers={"Range": header})
+            for header in invalid_headers
+        ]
+        clamped = client.get(
+            f"/api/v1/papers/{PDF_ID}/pdf",
+            headers={"Range": "bytes=10-999999999"},
+        )
+        oversized_suffix = client.get(
+            f"/api/v1/papers/{PDF_ID}/pdf",
+            headers={"Range": "bytes=-999999999"},
+        )
+        if_range_match = client.get(
+            f"/api/v1/papers/{PDF_ID}/pdf",
+            headers={"Range": "bytes=0-9", "If-Range": f'"{key}"'},
+        )
+        if_range_stale = client.get(
+            f"/api/v1/papers/{PDF_ID}/pdf",
+            headers={"Range": "bytes=0-9", "If-Range": '"stale"'},
+        )
+        if_range_weak = client.get(
+            f"/api/v1/papers/{PDF_ID}/pdf",
+            headers={"Range": "bytes=0-9", "If-Range": f'W/"{key}"'},
+        )
+        if_range_date = client.get(
+            f"/api/v1/papers/{PDF_ID}/pdf",
+            headers={"Range": "bytes=0-9", "If-Range": "Wed, 21 Oct 2015 07:28:00 GMT"},
+        )
+
+    for response in invalid:
+        assert response.status_code == 416
+        assert response.headers["content-range"] == f"bytes */{len(pdf_bytes)}"
+        assert response.json()["error"]["code"] == "range_not_satisfiable"
+
+    assert clamped.status_code == 206
+    assert clamped.headers["content-range"] == f"bytes 10-{len(pdf_bytes) - 1}/{len(pdf_bytes)}"
+    assert clamped.content == pdf_bytes[10:]
+
+    assert oversized_suffix.status_code == 206
+    assert (
+        oversized_suffix.headers["content-range"]
+        == f"bytes 0-{len(pdf_bytes) - 1}/{len(pdf_bytes)}"
+    )
+    assert oversized_suffix.content == pdf_bytes
+
+    assert if_range_match.status_code == 206
+    assert if_range_match.content == pdf_bytes[:10]
+
+    for response in (if_range_stale, if_range_weak, if_range_date):
+        assert response.status_code == 200
+        assert response.headers["content-length"] == str(len(pdf_bytes))
+        assert response.content == pdf_bytes
+
+
+def test_empty_pdf_streams_empty_and_rejects_range(tmp_path: Path) -> None:
+    store = FilesystemBlobStore(tmp_path / "blobs")
+    key = store.put_bytes(b"")
+    paper = make_paper_record(paper_id=PDF_ID, pdf_blob=key, status="ready")
+    client, _ = _blob_app(tmp_path, paper=paper, store=store)
+
+    with client:
+        full = client.get(f"/api/v1/papers/{PDF_ID}/pdf")
+        partial = client.get(
+            f"/api/v1/papers/{PDF_ID}/pdf",
+            headers={"Range": "bytes=0-0"},
+        )
+        head = client.head(f"/api/v1/papers/{PDF_ID}/pdf")
+
+    assert full.status_code == 200
+    assert full.headers["content-length"] == "0"
+    assert full.content == b""
+    assert head.status_code == 200
+    assert head.headers["content-length"] == "0"
+    assert head.content == b""
+    assert partial.status_code == 416
+    assert partial.headers["content-range"] == "bytes */0"
+    assert partial.json()["error"]["details"] == {"size": 0}

@@ -2,8 +2,9 @@
 
 Responses expose stable API schemas only; blob keys, storage coordinates and
 filesystem paths never leave the server. Figure crops and PDFs stream from the
-configured :class:`BlobStore` with a strong content-hash ETag, bounded reads and
-optional single byte-range support (ADR 0015, ADR 0019).
+configured :class:`BlobStore` with a strong content-hash ETag, bounded reads,
+HEAD requests without body streaming and optional single byte-range support
+with ``If-Range`` validation (ADR 0015, ADR 0019).
 """
 
 from __future__ import annotations
@@ -300,6 +301,22 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
     return False
 
 
+def _if_range_allows_partial(if_range: str | None, etag: str) -> bool:
+    """Return whether a Range request may be served partially (RFC 9110).
+
+    Only a strong ETag that matches the current representation permits a
+    partial response. Dates and weak validators are treated as stale so the
+    client receives the full representation instead of a mismatched range.
+    """
+
+    if not if_range:
+        return True
+    candidate = if_range.strip()
+    if candidate.startswith("W/"):
+        return False
+    return candidate == etag
+
+
 def _parse_non_negative_int(value: str) -> int:
     if not value or not value.isascii() or not value.isdigit():
         raise ValueError("invalid range integer")
@@ -363,9 +380,10 @@ def _stream_blob(
             )
 
         range_header = request.headers.get("range")
+        if not _if_range_allows_partial(request.headers.get("if-range"), etag):
+            range_header = None
         if range_header is None:
             status_code = 200
-            start = 0
             length = total_size
             headers = {
                 "ETag": etag,
@@ -399,6 +417,14 @@ def _stream_blob(
     except BaseException:
         handle.close()
         raise
+
+    if request.method == "HEAD":
+        handle.close()
+        return Response(
+            status_code=status_code,
+            media_type=media_type,
+            headers=headers,
+        )
 
     def _iter_bytes() -> Iterator[bytes]:
         remaining = length
