@@ -8,9 +8,19 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from app.api.dependencies import get_blob_store, get_job_service, get_papers_repository
+from app.api.dependencies import (
+    get_blob_store,
+    get_identifier_lookup_http,
+    get_identifier_lookup_provider,
+    get_job_service,
+    get_papers_repository,
+)
 from app.api.errors import ApiError, ErrorResponse, sanitized_validation_errors
-from app.core.config import DEFAULT_INGEST_MAX_PDF_BYTES
+from app.core.config import (
+    DEFAULT_INGEST_DOWNLOAD_TIMEOUT_SECONDS,
+    DEFAULT_INGEST_MAX_METADATA_BYTES,
+    DEFAULT_INGEST_MAX_PDF_BYTES,
+)
 from app.graph.papers import (
     PaperRecord,
     PaperRepositoryProtocol,
@@ -19,8 +29,14 @@ from app.graph.papers import (
     PendingMetadata,
     PendingSource,
 )
-from app.ingest.http import validate_http_url
+from app.ingest.http import HttpClient, validate_http_url
 from app.ingest.identifiers import InvalidIdentifierError, parse_identifier
+from app.ingest.lookup import (
+    IdentifierLookupProvider,
+    LookupCandidate,
+    LookupProviderError,
+    LookupQuery,
+)
 from app.ingest.sources.resolve import SOURCE_URL_EXTERNAL_ID
 from app.ingest.validation import (
     DEFAULT_UPLOAD_CHUNK_SIZE,
@@ -42,6 +58,21 @@ class PaperIngestResponse(BaseModel):
 
 class PaperIngestOutcomeResponse(PaperIngestResponse):
     outcome: Literal["created", "continued"]
+
+
+class IdentifierLookupCandidateResponse(BaseModel):
+    title: str | None = None
+    authors: list[str] = Field(default_factory=list)
+    year: int | None = None
+    venue: str | None = None
+    doi: str | None = None
+    arxiv_id: str | None = None
+    openalex_id: str | None = None
+
+
+class IdentifierLookupResponse(BaseModel):
+    provider: str
+    items: list[IdentifierLookupCandidateResponse]
 
 
 class IngestJsonRequest(BaseModel):
@@ -322,6 +353,103 @@ def _queue_targeted_ingest(
         paper_id=updated.id,
         job_id=enqueued.job.id,
         status=updated.status,
+    )
+
+
+@router.get(
+    "/papers/{paper_id}/identifier-candidates",
+    response_model=IdentifierLookupResponse,
+    summary="Look up identifier candidates for a stub or failed paper",
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+        502: {"model": ErrorResponse},
+    },
+)
+def lookup_identifier_candidates(
+    paper_id: str,
+    request: Request,
+    papers: Annotated[PaperRepositoryProtocol, Depends(get_papers_repository)],
+    provider: Annotated[IdentifierLookupProvider, Depends(get_identifier_lookup_provider)],
+    http: Annotated[HttpClient, Depends(get_identifier_lookup_http)],
+) -> IdentifierLookupResponse:
+    paper = papers.get(paper_id)
+    if paper is None:
+        raise ApiError(404, "not_found", "Paper not found", {"id": paper_id})
+    if paper.doi or paper.arxiv_id or paper.openalex_id:
+        raise ApiError(
+            409,
+            "identifier_present",
+            "Paper already has a canonical identifier",
+            {"paper_id": paper.id},
+        )
+    if paper.status not in ("stub", "failed"):
+        raise ApiError(
+            409,
+            "paper_not_eligible",
+            "Only stub or failed papers can be looked up",
+            {
+                "paper_id": paper.id,
+                "status": paper.status,
+                "allowed_statuses": ["stub", "failed"],
+            },
+        )
+    title = (paper.title or "").strip()
+    if not title:
+        raise ApiError(
+            422,
+            "lookup_metadata_missing",
+            "Add a title before looking up identifiers",
+            {"paper_id": paper.id, "fields": ["title"]},
+        )
+    query = LookupQuery(
+        title=title,
+        authors=tuple(name for author in paper.authors if (name := author.name.strip())),
+        year=paper.year,
+    )
+    settings = getattr(request.app.state, "settings", None)
+    timeout = (
+        settings.ingest_download_timeout_seconds
+        if settings is not None
+        else DEFAULT_INGEST_DOWNLOAD_TIMEOUT_SECONDS
+    )
+    max_metadata_bytes = (
+        settings.ingest_max_metadata_bytes
+        if settings is not None
+        else DEFAULT_INGEST_MAX_METADATA_BYTES
+    )
+    try:
+        candidates = provider.search(
+            query,
+            http=http,
+            max_metadata_bytes=max_metadata_bytes,
+            timeout=timeout,
+        )
+    except LookupProviderError as exc:
+        raise ApiError(
+            exc.status_code,
+            exc.code,
+            str(exc),
+            {"provider": provider.name, "retryable": exc.retryable},
+        ) from exc
+    items = [candidate for candidate in candidates if candidate.has_identifier()]
+    return IdentifierLookupResponse(
+        provider=provider.name,
+        items=[_lookup_candidate_response(candidate) for candidate in items],
+    )
+
+
+def _lookup_candidate_response(candidate: LookupCandidate) -> IdentifierLookupCandidateResponse:
+    return IdentifierLookupCandidateResponse(
+        title=candidate.title,
+        authors=list(candidate.authors),
+        year=candidate.year,
+        venue=candidate.venue,
+        doi=candidate.doi,
+        arxiv_id=candidate.arxiv_id,
+        openalex_id=candidate.openalex_id,
     )
 
 

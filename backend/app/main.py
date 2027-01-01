@@ -29,6 +29,8 @@ from app.graph.notes import NoteRepositoryProtocol, NotesRepository
 from app.graph.papers import PaperRepositoryProtocol, PapersRepository
 from app.graph.ratings import RatingRepositoryProtocol, RatingsRepository
 from app.graph.schema import apply_schema
+from app.ingest.http import HttpClient
+from app.ingest.lookup import IdentifierLookupProvider
 from app.llm.service import LLMService
 from app.search.anchors import EntityAnchorService
 from app.search.factory import build_embedding_service
@@ -79,6 +81,8 @@ def create_app(
     graph_walk_service: GraphWalkService | None = None,
     anchor_service: EntityAnchorService | None = None,
     related_papers_service: RelatedPapersService | None = None,
+    identifier_lookup_provider: IdentifierLookupProvider | None = None,
+    identifier_lookup_http: HttpClient | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -202,6 +206,8 @@ def create_app(
         app.state.graph_walk_service = resolved_graph_walk_service
         app.state.anchor_service = resolved_anchor_service
         app.state.related_papers_service = resolved_related_papers_service
+        app.state.identifier_lookup_provider = identifier_lookup_provider
+        app.state.identifier_lookup_http = identifier_lookup_http
         try:
             yield
         finally:

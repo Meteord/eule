@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
-import type { Paper, PaperIngestResponse } from "@/api/types";
+import { computed, ref, watch } from "vue";
+import type { IdentifierLookupCandidate, Paper, PaperIngestResponse } from "@/api/types";
 import PaperStatusChip from "@/components/PaperStatusChip.vue";
+import PaperMetadataEditDialog from "@/features/papers/components/PaperMetadataEditDialog.vue";
 import { paperDisplayTitle, type IdentifierContradiction } from "../validation";
+import { useIdentifierLookup } from "../useIdentifierLookup";
 import { useTargetedIngest } from "../useTargetedIngest";
 import FileDropZone from "./FileDropZone.vue";
 import JobProgressCard from "./JobProgressCard.vue";
@@ -17,7 +19,16 @@ const emit = defineEmits<{
     success: [result: PaperIngestResponse];
 }>();
 
-const flow = useTargetedIngest(() => props.paper);
+const currentPaper = ref<Paper>(props.paper);
+watch(
+    () => props.paper,
+    value => {
+        currentPaper.value = value;
+    }
+);
+const target = computed(() => currentPaper.value);
+
+const flow = useTargetedIngest(() => currentPaper.value);
 const {
     mode,
     file,
@@ -31,6 +42,7 @@ const {
     formDisabled,
     blocked,
     blockReason,
+    targetEligible,
     paperStatusActive,
     activeJobId,
     followJobId,
@@ -45,18 +57,48 @@ const {
     submit
 } = flow;
 
-const title = computed(() => (props.paper.status === "failed" ? "Change source" : "Ingest this paper"));
+const lookup = useIdentifierLookup(() => currentPaper.value);
+const {
+    status: lookupStatus,
+    candidates: lookupCandidates,
+    provider: lookupProvider,
+    error: lookupError,
+    hasIdentifiers,
+    needsTitle: lookupNeedsTitle,
+    canLookup,
+    lookup: runIdentifierLookup,
+    reset: resetLookup
+} = lookup;
+
+type LookupIdentifierKind = "doi" | "arxiv_id" | "openalex_id";
+
+interface CandidateIdentifierOption {
+    kind: LookupIdentifierKind;
+    value: string;
+    label: string;
+}
+
+const selectedLookupIdentifier = ref<string | null>(null);
+const metadataEditOpen = ref(false);
+
+const title = computed(() => (currentPaper.value.status === "failed" ? "Change source" : "Ingest this paper"));
 const submitLabel = computed(() => {
     if (isPending.value) return "Submitting...";
-    return props.paper.status === "failed" ? "Change source" : "Ingest this paper";
+    return currentPaper.value.status === "failed" ? "Change source" : "Ingest this paper";
 });
 const targetMetaLine = computed(() => {
     const parts: string[] = [];
-    if (props.paper.venue) parts.push(props.paper.venue);
-    if (props.paper.year !== null) parts.push(String(props.paper.year));
+    if (currentPaper.value.venue) parts.push(currentPaper.value.venue);
+    if (currentPaper.value.year !== null) parts.push(String(currentPaper.value.year));
     return parts.join(" · ");
 });
-const hasIdentifiers = computed(() => Boolean(props.paper.doi || props.paper.arxiv_id || props.paper.openalex_id));
+const identifierHint = computed(() => {
+    if (showPrefillHint.value) return "Prefilled from this paper. Review and confirm before submitting.";
+    if (selectedLookupIdentifier.value !== null && selectedLookupIdentifier.value === identifier.value.trim()) {
+        return "Filled from a lookup candidate. Review and confirm before submitting.";
+    }
+    return "Accepted: DOI, arXiv ID or OpenAlex work ID.";
+});
 
 const CONTRADICTION_LABELS: Record<string, string> = {
     doi: "DOI",
@@ -76,10 +118,60 @@ function contradictionDetail(entry: IdentifierContradiction): string {
     return "";
 }
 
+function candidateIdentifierOptions(candidate: IdentifierLookupCandidate): CandidateIdentifierOption[] {
+    const options: CandidateIdentifierOption[] = [];
+    if (candidate.doi) options.push({ kind: "doi", value: candidate.doi, label: `DOI ${candidate.doi}` });
+    if (candidate.arxiv_id) options.push({ kind: "arxiv_id", value: candidate.arxiv_id, label: `arXiv ${candidate.arxiv_id}` });
+    if (candidate.openalex_id) options.push({ kind: "openalex_id", value: candidate.openalex_id, label: `OpenAlex ${candidate.openalex_id}` });
+    return options;
+}
+
+function candidateMetaLine(candidate: IdentifierLookupCandidate): string {
+    const parts: string[] = [];
+    if (candidate.year !== null) parts.push(String(candidate.year));
+    if (candidate.venue) parts.push(candidate.venue);
+    return parts.join(" · ");
+}
+
+function selectLookupIdentifier(option: CandidateIdentifierOption) {
+    mode.value = "identifier";
+    identifier.value = option.value;
+    touched.identifier = true;
+    selectedLookupIdentifier.value = option.value;
+}
+
+async function runLookup() {
+    selectedLookupIdentifier.value = null;
+    await runIdentifierLookup();
+}
+
+function openMetadataEdit() {
+    metadataEditOpen.value = true;
+}
+
+function onMetadataUpdated(updated: Paper) {
+    currentPaper.value = updated;
+    metadataEditOpen.value = false;
+    resetLookup();
+    selectedLookupIdentifier.value = null;
+}
+
+watch(identifier, value => {
+    if (selectedLookupIdentifier.value !== null && value.trim() !== selectedLookupIdentifier.value) {
+        selectedLookupIdentifier.value = null;
+    }
+});
+
 watch(
     () => props.modelValue,
     open => {
-        if (open) reset();
+        if (open) {
+            currentPaper.value = props.paper;
+            reset();
+        }
+        resetLookup();
+        selectedLookupIdentifier.value = null;
+        metadataEditOpen.value = false;
     },
     { immediate: true }
 );
@@ -108,18 +200,18 @@ async function onSubmit() {
                 <div class="target-paper rounded border pa-3 mb-4" data-testid="target-paper-summary">
                     <div class="d-flex flex-wrap align-center ga-2">
                         <span class="text-caption text-medium-emphasis">Target paper</span>
-                        <PaperStatusChip :status="paper.status" :has-pdf="paper.has_pdf" />
+                        <PaperStatusChip :status="target.status" :has-pdf="target.has_pdf" />
                     </div>
-                    <div class="text-subtitle-1 font-weight-medium mt-1" data-testid="target-paper-title">{{ paperDisplayTitle(paper) }}</div>
+                    <div class="text-subtitle-1 font-weight-medium mt-1" data-testid="target-paper-title">{{ paperDisplayTitle(target) }}</div>
                     <div v-if="targetMetaLine" class="text-body-2 text-medium-emphasis" data-testid="target-paper-meta">{{ targetMetaLine }}</div>
                     <div class="text-body-2 mt-1 d-flex flex-wrap ga-3" data-testid="target-paper-identifiers">
-                        <span v-if="paper.doi">DOI: {{ paper.doi }}</span>
-                        <span v-if="paper.arxiv_id">arXiv: {{ paper.arxiv_id }}</span>
-                        <span v-if="paper.openalex_id">OpenAlex: {{ paper.openalex_id }}</span>
+                        <span v-if="target.doi">DOI: {{ target.doi }}</span>
+                        <span v-if="target.arxiv_id">arXiv: {{ target.arxiv_id }}</span>
+                        <span v-if="target.openalex_id">OpenAlex: {{ target.openalex_id }}</span>
                         <span v-if="!hasIdentifiers" class="text-medium-emphasis">No known identifiers</span>
                     </div>
                     <div class="text-caption text-medium-emphasis mt-1">
-                        Paper ID: <code>{{ paper.id }}</code>
+                        Paper ID: <code>{{ target.id }}</code>
                     </div>
                 </div>
 
@@ -128,7 +220,7 @@ async function onSubmit() {
                 </v-alert>
 
                 <v-alert
-                    v-if="paper.status === 'failed' && paper.ingest_error"
+                    v-if="target.status === 'failed' && target.ingest_error"
                     type="error"
                     variant="tonal"
                     density="compact"
@@ -136,13 +228,13 @@ async function onSubmit() {
                     data-testid="target-last-failure"
                 >
                     <div class="font-weight-medium">Last ingestion failure</div>
-                    <div>{{ paper.ingest_error }}</div>
+                    <div>{{ target.ingest_error }}</div>
                 </v-alert>
 
                 <v-alert v-if="blockReason === 'active'" type="info" variant="tonal" class="mb-4" data-testid="target-active-job-alert">
                     <div class="font-weight-medium">Active ingestion job</div>
                     <p class="text-body-2 mb-1">
-                        This paper already has an active ingestion job{{ paperStatusActive ? ` (${paper.status})` : "" }}. Its source cannot be replaced while
+                        This paper already has an active ingestion job{{ paperStatusActive ? ` (${target.status})` : "" }}. Its source cannot be replaced while
                         the job is active.
                     </p>
                     <p v-if="activeJobId" class="text-body-2 mb-0">
@@ -150,10 +242,10 @@ async function onSubmit() {
                     </p>
                 </v-alert>
                 <v-alert v-else-if="blockReason === 'ineligible'" type="warning" variant="tonal" class="mb-4" data-testid="target-ineligible-alert">
-                    Only stub or failed papers can be ingested from this flow. This paper is {{ paper.status }}.
+                    Only stub or failed papers can be ingested from this flow. This paper is {{ target.status }}.
                 </v-alert>
 
-                <JobProgressCard v-if="followJobId" :paper-id="paper.id" :job-id="followJobId" />
+                <JobProgressCard v-if="followJobId" :paper-id="target.id" :job-id="followJobId" />
 
                 <v-alert v-if="serverError" type="error" variant="tonal" class="mb-4" role="alert" :title="serverError.title" data-testid="target-ingest-error">
                     <p v-for="(message, index) in formErrors" :key="index" class="mb-1">{{ message }}</p>
@@ -221,11 +313,7 @@ async function onSubmit() {
                             label="DOI, arXiv or OpenAlex ID"
                             data-field="identifier"
                             placeholder="10.1000/example, arXiv:2101.00001 or W2741809807"
-                            :hint="
-                                showPrefillHint
-                                    ? 'Prefilled from this paper. Review and confirm before submitting.'
-                                    : 'Accepted: DOI, arXiv ID or OpenAlex work ID.'
-                            "
+                            :hint="identifierHint"
                             persistent-hint
                             :disabled="formDisabled"
                             :error-messages="fieldError('identifier')"
@@ -233,6 +321,117 @@ async function onSubmit() {
                             autocomplete="off"
                             @blur="touched.identifier = true"
                         />
+
+                        <div v-if="!hasIdentifiers && targetEligible" class="identifier-lookup rounded border pa-3 mt-4" data-testid="identifier-lookup">
+                            <div class="d-flex flex-wrap align-start justify-space-between ga-3">
+                                <div>
+                                    <div class="text-subtitle-2 font-weight-medium">Find an identifier</div>
+                                    <div class="text-caption text-medium-emphasis">
+                                        Searches OpenAlex with this paper's title, authors and year. Nothing changes and nothing is submitted until you choose
+                                        an identifier and confirm ingestion.
+                                    </div>
+                                </div>
+                                <v-btn
+                                    type="button"
+                                    variant="tonal"
+                                    prepend-icon="mdi-magnify"
+                                    data-testid="identifier-lookup-button"
+                                    :loading="lookupStatus === 'loading'"
+                                    :disabled="formDisabled || !canLookup"
+                                    @click="runLookup"
+                                >
+                                    Look up this paper
+                                </v-btn>
+                            </div>
+
+                            <v-alert
+                                v-if="lookupNeedsTitle"
+                                type="info"
+                                variant="tonal"
+                                density="compact"
+                                class="mt-3"
+                                data-testid="identifier-lookup-title-hint"
+                            >
+                                Add a title before looking up this paper.
+                                <v-btn size="small" variant="text" type="button" data-testid="identifier-lookup-edit-metadata" @click="openMetadataEdit">
+                                    Edit metadata
+                                </v-btn>
+                            </v-alert>
+
+                            <div v-if="lookupStatus === 'loading'" class="mt-3" data-testid="identifier-lookup-loading">
+                                <v-progress-linear indeterminate color="primary" class="mb-1" aria-label="Looking up identifier candidates" />
+                                <span class="text-caption text-medium-emphasis">Searching for candidates...</span>
+                            </div>
+
+                            <v-alert
+                                v-else-if="lookupStatus === 'error' && lookupError"
+                                type="error"
+                                variant="tonal"
+                                density="compact"
+                                class="mt-3"
+                                role="alert"
+                                data-testid="identifier-lookup-error"
+                            >
+                                <div class="font-weight-medium">{{ lookupError.title }}</div>
+                                <div class="mb-2">{{ lookupError.message }}</div>
+                                <div class="d-flex flex-wrap ga-2">
+                                    <v-btn size="small" type="button" data-testid="identifier-lookup-retry" @click="runLookup">Retry</v-btn>
+                                    <v-btn size="small" variant="text" type="button" data-testid="identifier-lookup-edit-metadata" @click="openMetadataEdit">
+                                        Edit metadata
+                                    </v-btn>
+                                </div>
+                            </v-alert>
+
+                            <div v-else-if="lookupStatus === 'loaded' && lookupCandidates.length === 0" class="mt-3" data-testid="identifier-lookup-empty">
+                                <v-alert type="info" variant="tonal" density="compact">
+                                    <div class="font-weight-medium">No identifiable candidates found</div>
+                                    <div class="mb-2">Check the paper's title, venue and year, edit the metadata if needed, then look up again.</div>
+                                    <div class="d-flex flex-wrap ga-2">
+                                        <v-btn size="small" type="button" data-testid="identifier-lookup-retry" @click="runLookup">Look up again</v-btn>
+                                        <v-btn
+                                            size="small"
+                                            variant="text"
+                                            type="button"
+                                            data-testid="identifier-lookup-edit-metadata"
+                                            @click="openMetadataEdit"
+                                        >
+                                            Edit metadata
+                                        </v-btn>
+                                    </div>
+                                </v-alert>
+                            </div>
+
+                            <div v-else-if="lookupStatus === 'loaded' && lookupCandidates.length > 0" class="mt-3" data-testid="identifier-lookup-results">
+                                <div class="text-caption text-medium-emphasis mb-2">
+                                    Candidates from {{ lookupProvider }}. Choose an identifier to fill the field; you still need to confirm ingestion below.
+                                </div>
+                                <div
+                                    v-for="(candidate, index) in lookupCandidates"
+                                    :key="`${candidate.openalex_id ?? candidate.doi ?? candidate.arxiv_id ?? index}`"
+                                    class="lookup-candidate rounded border pa-3 mb-2"
+                                    :data-testid="`lookup-candidate-${index}`"
+                                >
+                                    <div class="font-weight-medium">{{ candidate.title || "Untitled candidate" }}</div>
+                                    <div v-if="candidate.authors.length > 0" class="text-body-2 text-medium-emphasis">{{ candidate.authors.join(", ") }}</div>
+                                    <div v-if="candidateMetaLine(candidate)" class="text-body-2 text-medium-emphasis">{{ candidateMetaLine(candidate) }}</div>
+                                    <div v-if="candidateIdentifierOptions(candidate).length > 0" class="d-flex flex-wrap ga-2 mt-2">
+                                        <v-btn
+                                            v-for="option in candidateIdentifierOptions(candidate)"
+                                            :key="option.kind"
+                                            type="button"
+                                            size="small"
+                                            :variant="selectedLookupIdentifier === option.value ? 'flat' : 'tonal'"
+                                            :color="selectedLookupIdentifier === option.value ? 'primary' : undefined"
+                                            :data-testid="`lookup-use-${index}-${option.kind}`"
+                                            @click="selectLookupIdentifier(option)"
+                                        >
+                                            Use {{ option.label }}
+                                        </v-btn>
+                                    </div>
+                                    <div v-else class="text-caption text-medium-emphasis mt-2">No canonical identifier - cannot be selected.</div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="d-flex flex-wrap align-center ga-3 mt-6">
@@ -250,10 +449,13 @@ async function onSubmit() {
             </v-card-actions>
         </v-card>
     </v-dialog>
+    <PaperMetadataEditDialog v-model="metadataEditOpen" :paper="target" @updated="onMetadataUpdated" />
 </template>
 
 <style scoped>
-.target-paper {
+.target-paper,
+.identifier-lookup,
+.lookup-candidate {
     border-color: rgba(0, 0, 0, 0.12);
 }
 </style>

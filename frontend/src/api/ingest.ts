@@ -1,5 +1,5 @@
 import { api } from "./client";
-import type { IngestInput, IngestJsonRequest, PaperIngestOutcomeResponse, PaperIngestResponse, UploadMetadata } from "./types";
+import type { IdentifierLookupResponse, IngestInput, IngestJsonRequest, PaperIngestOutcomeResponse, PaperIngestResponse, UploadMetadata } from "./types";
 
 const METADATA_TEXT_KEYS = ["title", "venue", "abstract", "doi", "arxiv_id", "openalex_id"] as const;
 
@@ -37,4 +37,8 @@ export function ingestPaperTarget(paperId: string, input: IngestInput): Promise<
 
 export function reingestPaper(paperId: string): Promise<PaperIngestResponse> {
     return api.post<PaperIngestResponse>(`/papers/${encodeURIComponent(paperId)}/reingest`);
+}
+
+export function lookupIdentifierCandidates(paperId: string, signal?: AbortSignal): Promise<IdentifierLookupResponse> {
+    return api.get<IdentifierLookupResponse>(`/papers/${encodeURIComponent(paperId)}/identifier-candidates`, { signal });
 }

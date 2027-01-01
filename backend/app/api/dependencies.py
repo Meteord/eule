@@ -10,6 +10,8 @@ from app.graph.notes import NoteRepositoryProtocol
 from app.graph.papers import PaperRepositoryProtocol
 from app.graph.ratings import RatingRepositoryProtocol
 from app.graph.schema import LOCAL_USER_ID
+from app.ingest.http import HttpClient, UrllibHttpClient
+from app.ingest.lookup import IdentifierLookupProvider, OpenAlexLookupProvider
 from app.llm.service import LLMService
 from app.search.anchors import EntityAnchorService
 from app.search.related import RelatedPapersService
@@ -104,3 +106,19 @@ def get_job_service(request: Request) -> JobService:
         service = build_job_service(getattr(request.app.state, "settings", None))
         request.app.state.job_service = service
     return cast(JobService, service)
+
+
+def get_identifier_lookup_provider(request: Request) -> IdentifierLookupProvider:
+    provider = getattr(request.app.state, "identifier_lookup_provider", None)
+    if provider is None:
+        provider = OpenAlexLookupProvider()
+        request.app.state.identifier_lookup_provider = provider
+    return cast(IdentifierLookupProvider, provider)
+
+
+def get_identifier_lookup_http(request: Request) -> HttpClient:
+    http = getattr(request.app.state, "identifier_lookup_http", None)
+    if http is None:
+        http = UrllibHttpClient()
+        request.app.state.identifier_lookup_http = http
+    return cast(HttpClient, http)
