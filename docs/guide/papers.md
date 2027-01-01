@@ -37,6 +37,8 @@ Generic intake (`POST /api/v1/papers/ingest`) reports in its response whether it
 
 In the SPA, a stub's detail page offers **Ingest this paper** and a failed paper offers **Change source**. Both open the shared source dialog, which shows the target paper and its identifiers, offers PDF upload, URL and identifier sources, prefills an existing identifier without submitting it, and states that notes, categories, ratings and citations stay attached. The dialog surfaces inline validation errors, identifier conflicts with links to the owning paper, identity mismatches, active-job conflicts and ordinary ingestion failures. Progress is shown on the page until ingestion reaches a terminal state, then the upgraded content renders in place without changing the paper ID.
 
+Eligible stub and failed rows in a paper's **References** and **Citations** tabs offer the same **Ingest** / **Change source** action for the row's paper. Opening it loads the full paper details for the dialog without leaving the current tab or page offset. Submitting registers the job with the shared tracker, shows queued/in-progress state and failures in the row, and refreshes the visible citation lists so the row's status chip and available action update when the job finishes; conflicts and identity mismatches keep the row unchanged. Ready rows, active-status rows and rows with an active job do not offer the action.
+
 ## Status lifecycle
 
 A paper's `status` reflects the furthest ingestion stage reached:

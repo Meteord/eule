@@ -34,6 +34,10 @@ export function isActivePaperStatus(status: PaperStatus): boolean {
     return status === "queued" || status === "fetching" || status === "parsing" || status === "embedding";
 }
 
+export function isTargetEligibleStatus(status: PaperStatus): boolean {
+    return status === "stub" || status === "failed";
+}
+
 export function isActiveJobState(state: JobState): boolean {
     return state === "queued" || state === "running" || state === "retrying";
 }

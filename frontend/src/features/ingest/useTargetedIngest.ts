@@ -6,6 +6,7 @@ import { useIngestJobs } from "./useIngestJobs";
 import {
     isActiveJobState,
     isActivePaperStatus,
+    isTargetEligibleStatus,
     mapApiError,
     validateFile,
     validateHttpUrl,
@@ -55,7 +56,7 @@ export function useTargetedIngest(paperSource: MaybeRefOrGetter<Paper>) {
 
     const paperStatus = computed(() => paper.value.status);
     const paperStatusActive = computed(() => isActivePaperStatus(paperStatus.value));
-    const targetEligible = computed(() => paperStatus.value === "stub" || paperStatus.value === "failed");
+    const targetEligible = computed(() => isTargetEligibleStatus(paperStatus.value));
 
     const activeJobId = computed<string | null>(() => {
         const entry = trackedEntry.value;

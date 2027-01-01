@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useQueryClient } from "@tanstack/vue-query";
 import { formatApiError, isNotFound } from "@/api/client";
+import { papersKeys } from "@/api/queryKeys";
+import type { CitationItem } from "@/api/types";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import CitationList from "@/features/content/components/CitationList.vue";
@@ -10,7 +13,7 @@ import { usePaperCitationsQuery, usePaperReferencesQuery, useSectionQuery } from
 import JobProgressCard from "@/features/ingest/components/JobProgressCard.vue";
 import TargetedIngestDialog from "@/features/ingest/components/TargetedIngestDialog.vue";
 import { useIngestJobs } from "@/features/ingest/useIngestJobs";
-import { isActiveJobState, isActivePaperStatus } from "@/features/ingest/validation";
+import { isActiveJobState, isActivePaperStatus, isTerminalJobState } from "@/features/ingest/validation";
 import PaperHeader from "@/features/papers/components/PaperHeader.vue";
 import PaperMetadataEditDialog from "@/features/papers/components/PaperMetadataEditDialog.vue";
 import RelatedPaperList from "@/features/papers/components/RelatedPaperList.vue";
@@ -25,6 +28,7 @@ const paperQuery = usePaperQuery(() => props.id);
 const categoriesQuery = useCategoriesQuery();
 const { state, setTab, setSection, setFigure } = usePaperUrlState();
 const ingestRegistry = useIngestJobs();
+const queryClient = useQueryClient();
 
 const paper = computed(() => paperQuery.data.value ?? null);
 const paperError = computed(() => paperQuery.error.value);
@@ -91,6 +95,15 @@ const ratingMutation = usePaperRatingMutation(() => props.id);
 const editOpen = ref(false);
 const ingestOpen = ref(false);
 
+const citationTarget = ref<CitationItem | null>(null);
+const citationTargetId = computed(() => citationTarget.value?.paper_id ?? "");
+const citationTargetQuery = usePaperQuery(citationTargetId);
+const citationTargetPaper = computed(() => citationTargetQuery.data.value ?? null);
+const citationTargetError = computed(() => (citationTargetQuery.isError.value ? citationTargetQuery.error.value : null));
+const citationTargetLoading = computed(() => {
+    return citationTarget.value !== null && citationTargetPaper.value === null && citationTargetError.value === null;
+});
+
 const trackedIngest = computed(() => ingestRegistry.trackedJobForPaper(props.id));
 const trackedIngestId = computed(() => {
     const entry = trackedIngest.value;
@@ -136,6 +149,64 @@ function setCitationsPage(offset: number) {
 function setRelatedPage(offset: number) {
     relatedOffset.value = offset;
 }
+
+function openCitationIngest(item: CitationItem) {
+    citationTarget.value = item;
+}
+
+function closeCitationIngest() {
+    citationTarget.value = null;
+}
+
+function onCitationDialogToggle(value: boolean) {
+    if (!value) closeCitationIngest();
+}
+
+function refreshCitationLists() {
+    return Promise.all([
+        queryClient.invalidateQueries({ queryKey: papersKeys.references(props.id, referencesPage.value) }),
+        queryClient.invalidateQueries({ queryKey: papersKeys.citations(props.id, citationsPage.value) })
+    ]);
+}
+
+function refreshAfterCitationJob(paperId: string) {
+    return Promise.all([
+        refreshCitationLists(),
+        queryClient.invalidateQueries({ queryKey: papersKeys.detail(paperId) }),
+        queryClient.invalidateQueries({ queryKey: papersKeys.lists() })
+    ]);
+}
+
+function onCitationIngestSuccess() {
+    void refreshCitationLists();
+}
+
+const handledTerminalCitationJobs = new Set<string>();
+const visibleCitationPaperIds = computed(() => {
+    const ids = new Set<string>();
+    for (const item of referencesQuery.data.value?.items ?? []) ids.add(item.paper_id);
+    for (const item of citationsQuery.data.value?.items ?? []) ids.add(item.paper_id);
+    if (citationTarget.value) ids.add(citationTarget.value.paper_id);
+    return ids;
+});
+const terminalTrackedJobs = computed(() =>
+    ingestRegistry.trackedJobs.value
+        .filter(entry => !entry.missing && entry.state !== null && isTerminalJobState(entry.state))
+        .map(entry => ({ paperId: entry.paperId, jobId: entry.jobId, state: entry.state }))
+);
+watch(
+    [terminalTrackedJobs, visibleCitationPaperIds],
+    ([entries, visibleIds]) => {
+        for (const entry of entries) {
+            if (!visibleIds.has(entry.paperId)) continue;
+            const key = `${entry.paperId}:${entry.jobId}:${entry.state}`;
+            if (handledTerminalCitationJobs.has(key)) continue;
+            handledTerminalCitationJobs.add(key);
+            void refreshAfterCitationJob(entry.paperId);
+        }
+    },
+    { immediate: true }
+);
 
 function outlineLoading() {
     return outlineQuery.isLoading.value;
@@ -241,6 +312,7 @@ const relatedError = computed(() => (relatedQuery.isError.value ? relatedQuery.e
                     empty-title="No references found"
                     @retry="referencesQuery.refetch()"
                     @page="setReferencesPage"
+                    @ingest="openCitationIngest"
                 />
             </div>
 
@@ -257,6 +329,7 @@ const relatedError = computed(() => (relatedQuery.isError.value ? relatedQuery.e
                     empty-title="No citations found"
                     @retry="citationsQuery.refetch()"
                     @page="setCitationsPage"
+                    @ingest="openCitationIngest"
                 />
             </div>
 
@@ -280,6 +353,42 @@ const relatedError = computed(() => (relatedQuery.isError.value ? relatedQuery.e
 
             <PaperMetadataEditDialog v-model="editOpen" :paper="paper" />
             <TargetedIngestDialog v-model="ingestOpen" :paper="paper" />
+
+            <v-dialog :model-value="citationTarget !== null && !citationTargetPaper" max-width="480" persistent @update:model-value="onCitationDialogToggle">
+                <v-card :title="citationTarget?.status === 'failed' ? 'Change source' : 'Ingest this paper'" data-testid="citation-target-dialog">
+                    <v-card-text>
+                        <div v-if="citationTargetLoading" class="d-flex align-center ga-2 text-body-2" role="status" data-testid="citation-target-loading">
+                            <v-progress-circular indeterminate size="18" color="primary" />
+                            <span>Loading paper details...</span>
+                        </div>
+                        <v-alert v-else-if="citationTargetError" type="error" variant="tonal" data-testid="citation-target-error">
+                            Could not load paper details: {{ formatApiError(citationTargetError) }}
+                        </v-alert>
+                    </v-card-text>
+                    <v-card-actions>
+                        <v-btn
+                            v-if="citationTargetError"
+                            variant="text"
+                            type="button"
+                            data-testid="citation-target-retry"
+                            @click="citationTargetQuery.refetch()"
+                        >
+                            Retry
+                        </v-btn>
+                        <v-spacer />
+                        <v-btn variant="text" type="button" data-testid="citation-target-cancel" @click="closeCitationIngest">Cancel</v-btn>
+                    </v-card-actions>
+                </v-card>
+            </v-dialog>
+
+            <TargetedIngestDialog
+                v-if="citationTarget && citationTargetPaper"
+                :key="citationTargetPaper.id"
+                :model-value="citationTarget !== null"
+                :paper="citationTargetPaper"
+                @update:model-value="onCitationDialogToggle"
+                @success="onCitationIngestSuccess"
+            />
 
             <FigureDialog :figure-id="state.figure" :paper-id="id" :paper-title="paper.title ?? undefined" :categories="categories" @close="setFigure(null)" />
         </template>
