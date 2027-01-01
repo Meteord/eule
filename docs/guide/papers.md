@@ -36,7 +36,7 @@ Permanent failures set `status = 'failed'` and store the reason in `ingest_error
 ## Structure
 
 - **Sections** split a paper into structural units: `abstract`, `introduction`, `methods`, `results`, `discussion`, `references`, `other`. A section's text is the ordered concatenation of its chunks. Re-ingest matches sections by normalized `(kind, title)` plus occurrence ordinal, keeping a matching section's UUID and updating `title`, `kind`, `order` and chunks in place.
-- **Chunks** are retrieval-sized passages inside exactly one section (target 400–700 tokens, 10–15 % overlap, never crossing a section boundary). Chunks are what semantic and full-text search match on; hits are grouped back under their paper. Chunks carry no user data and are always replaced on re-ingest.
+- **Chunks** are retrieval-sized passages inside exactly one section (target 400–700 tokens, 10–15 % overlap, never crossing a section boundary). Chunks are what semantic and full-text search match on; hits are grouped back under their paper. Chunks carry no user data and are always replaced on re-ingest. In the paper reader, sections with chunks offer a **Text / Chunks** toggle that lists each chunk with its position, token count, character span and overlap with the previous chunk.
 - **Figures** are extracted images (including tables) with label, caption, OCR text, page, bounding box and a blob reference for the crop. Figures appear inline in the section reader and as search results with thumbnail and caption. Re-ingest matches figures first by identical `image_blob` content hash, then by normalized label plus occurrence ordinal, keeping the UUID and updating properties in place. Unlabeled figures that match neither rule are unmatched.
 
 ## Reading content

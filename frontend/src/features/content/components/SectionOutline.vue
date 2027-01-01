@@ -7,6 +7,12 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{ select: [id: string] }>();
+
+function chunkCountLabel(count: number): string {
+    return `${count} chunk${count === 1 ? "" : "s"}`;
+}
+
+const CHUNK_HINT = "Chunks are the retrieval units matched by search within a section.";
 </script>
 
 <template>
@@ -23,8 +29,30 @@ const emit = defineEmits<{ select: [id: string] }>();
                 @click="emit('select', section.id)"
             >
                 <v-list-item-title class="text-body-2 font-weight-medium">{{ section.title }}</v-list-item-title>
-                <v-list-item-subtitle class="text-caption"> {{ section.kind }} · {{ section.chunk_count }} chunk(s) </v-list-item-subtitle>
+                <v-list-item-subtitle class="text-caption">
+                    {{ section.kind }} ·
+                    <v-tooltip location="top" :text="CHUNK_HINT">
+                        <template #activator="{ props: activatorProps }">
+                            <span
+                                v-bind="activatorProps"
+                                class="chunk-count-hint"
+                                tabindex="0"
+                                :aria-label="`${chunkCountLabel(section.chunk_count)}. ${CHUNK_HINT}`"
+                                :data-testid="`outline-chunk-count-${section.id}`"
+                            >
+                                {{ chunkCountLabel(section.chunk_count) }}
+                                <v-icon size="x-small" icon="mdi-information-outline" aria-hidden="true" />
+                            </span>
+                        </template>
+                    </v-tooltip>
+                </v-list-item-subtitle>
             </v-list-item>
         </v-list>
     </div>
 </template>
+
+<style scoped>
+.chunk-count-hint {
+    cursor: help;
+}
+</style>

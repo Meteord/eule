@@ -130,8 +130,22 @@ export const SECTION: SectionResponse = {
     kind: "introduction",
     order: 0,
     text: "Transformers changed natural language processing.\n\nThey rely on attention.",
-    chunks: [{ id: "ch1", order: 0, text: "Transformers changed natural language processing.", token_count: 7, char_start: 0, char_end: 46 }]
+    chunks: [
+        {
+            id: "ch1",
+            order: 0,
+            text: "Transformers changed natural language processing.\n\nThey rely on",
+            token_count: 8,
+            char_start: 0,
+            char_end: 63
+        },
+        { id: "ch2", order: 1, text: "They rely on attention.", token_count: 4, char_start: 51, char_end: 74 }
+    ]
 };
+
+export function makeSection(overrides: Partial<SectionResponse> = {}): SectionResponse {
+    return { ...SECTION, ...overrides };
+}
 
 export const FIGURE: FigureResponse = {
     id: "f1",
