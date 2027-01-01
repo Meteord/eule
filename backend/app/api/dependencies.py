@@ -11,6 +11,7 @@ from app.graph.papers import PaperRepositoryProtocol
 from app.graph.ratings import RatingRepositoryProtocol
 from app.graph.schema import LOCAL_USER_ID
 from app.llm.service import LLMService
+from app.search.retrieval import SearchService
 from app.search.service import EmbeddingService
 from app.storage.blobs import BlobStore
 from app.workers.jobs import JobService
@@ -61,6 +62,13 @@ def get_llm_service(request: Request) -> LLMService:
     if service is None:
         raise RuntimeError("LLM service is not configured")
     return cast(LLMService, service)
+
+
+def get_search_service(request: Request) -> SearchService:
+    service = getattr(request.app.state, "search_service", None)
+    if service is None:
+        raise RuntimeError("Search service is not configured")
+    return cast(SearchService, service)
 
 
 def get_job_service(request: Request) -> JobService:
