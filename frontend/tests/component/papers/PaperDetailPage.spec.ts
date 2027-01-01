@@ -1,10 +1,31 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { flushPromises } from "@vue/test-utils";
 import PaperDetailPage from "@/pages/PaperDetailPage.vue";
 import { useNotifications } from "@/composables/useNotifications";
+import { useIngestJobs } from "@/features/ingest/useIngestJobs";
+import TargetedIngestDialog from "@/features/ingest/components/TargetedIngestDialog.vue";
 import { errorEnvelope, mockResponse, stubFetch } from "../../helpers/fetch";
-import { CATEGORIES, CITATION_ITEM, citationList, FIGURE, makeSection, NOTE, noteList, OUTLINE, PAPER, relatedList, SECTION } from "../../helpers/fixtures";
+import {
+    CATEGORIES,
+    CITATION_ITEM,
+    citationList,
+    FIGURE,
+    makeJob,
+    makePaper,
+    makeSection,
+    NOTE,
+    noteList,
+    OUTLINE,
+    PAPER,
+    relatedList,
+    SECTION
+} from "../../helpers/fixtures";
 import type { Paper } from "@/api/types";
 import { createTestRouter, mountWithPlugins } from "../../helpers/mount";
+
+afterEach(() => {
+    vi.useRealTimers();
+});
 
 type Handler = (url: URL, init?: RequestInit) => Response | Promise<Response>;
 
@@ -333,6 +354,135 @@ describe("PaperDetailPage reader", () => {
         const closeButton = wrapper.findAll("button").find(button => button.text().trim() === "Close");
         await closeButton!.trigger("click");
         await vi.waitFor(() => expect(router.currentRoute.value.query.figure).toBeUndefined());
+    });
+});
+
+describe("PaperDetailPage targeted ingestion", () => {
+    it("ingests a stub from its detail page, shows progress and renders the upgraded content in place", async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+        const stub = makePaper({
+            id: "p1",
+            title: "Attention Stub",
+            abstract: null,
+            status: "stub",
+            source: null,
+            has_pdf: false,
+            doi: "10.1000/xyz",
+            arxiv_id: null,
+            openalex_id: null,
+            category_ids: ["c1"],
+            rating: 4
+        });
+        const ready = makePaper({
+            id: "p1",
+            title: "Attention Is All You Need",
+            abstract: "The Transformer architecture.",
+            status: "ready",
+            source: "identifier",
+            has_pdf: true,
+            doi: "10.1000/xyz",
+            arxiv_id: null,
+            openalex_id: null,
+            category_ids: ["c1"],
+            rating: 4
+        });
+        let currentPaper = stub;
+        let currentJob = makeJob({ id: "j1", paper_id: "p1", state: "queued", stage: "resolve" });
+        const fetchMock = createPaperFetch({
+            "GET /api/v1/papers/p1": () => mockResponse(currentPaper),
+            "GET /api/v1/papers/p1/outline": () => mockResponse(currentPaper.status === "ready" ? OUTLINE : { ...OUTLINE, sections: [], figures: [] }),
+            "GET /api/v1/sections/s1": () => mockResponse(SECTION),
+            "GET /api/v1/jobs/j1": () => mockResponse(currentJob),
+            "POST /api/v1/papers/p1/ingest": () => {
+                currentPaper = { ...stub, status: "queued" };
+                return mockResponse({ paper_id: "p1", job_id: "j1", status: "queued" }, { status: 202 });
+            }
+        });
+        const router = createTestRouter("/papers/p1");
+        const wrapper = await mountWithPlugins(PaperDetailPage, { router, props: { id: "p1" }, stubs: { teleport: true } });
+        await vi.advanceTimersByTimeAsync(0);
+        await flushPromises();
+        expect(wrapper.find('[data-testid="ingest-paper-action"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="ingest-paper-action"]').text()).toContain("Ingest this paper");
+        expect(wrapper.find('[data-testid="paper-ingest-progress"]').exists()).toBe(false);
+
+        await wrapper.find('[data-testid="ingest-paper-action"]').trigger("click");
+        await flushPromises();
+        expect(wrapper.find('[data-testid="targeted-ingest-dialog"]').exists()).toBe(true);
+        expect(wrapper.find('[data-field="identifier"] input').element).toHaveProperty("value", "10.1000/xyz");
+        expect(fetchMock.mock.calls.some(([url, init]) => url === "/api/v1/papers/p1/ingest" && init?.method === "POST")).toBe(false);
+
+        await wrapper.find('[data-testid="targeted-ingest-dialog"] form').trigger("submit");
+        await flushPromises();
+        await vi.advanceTimersByTimeAsync(0);
+        await flushPromises();
+        await vi.advanceTimersByTimeAsync(400);
+        await flushPromises();
+        expect(fetchMock.mock.calls.some(([url, init]) => url === "/api/v1/papers/p1/ingest" && init?.method === "POST")).toBe(true);
+        expect(wrapper.findComponent(TargetedIngestDialog).props("modelValue")).toBe(false);
+        expect(useIngestJobs().jobIdForPaper("p1")).toBe("j1");
+        expect(wrapper.find('[data-testid="paper-ingest-progress"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="paper-ingest-progress"]').text()).toContain("queued");
+        expect(router.currentRoute.value.fullPath).toBe("/papers/p1");
+
+        currentPaper = { ...stub, status: "parsing" };
+        currentJob = makeJob({ id: "j1", paper_id: "p1", state: "running", stage: "parse", attempt_count: 1 });
+        await vi.advanceTimersByTimeAsync(2000);
+        await flushPromises();
+        expect(wrapper.find('[data-testid="paper-ingest-progress"]').text()).toContain("parsing");
+        expect(wrapper.find("[data-job-card]").text()).toContain("parse");
+
+        currentPaper = ready;
+        currentJob = makeJob({ id: "j1", paper_id: "p1", state: "succeeded", stage: "finalize" });
+        await vi.advanceTimersByTimeAsync(2000);
+        await flushPromises();
+        await vi.advanceTimersByTimeAsync(0);
+        await flushPromises();
+        expect(wrapper.text()).toContain("The Transformer architecture.");
+        expect(wrapper.find('[data-testid="paper-status"]').text()).toContain("ready");
+        expect(wrapper.find('[data-testid="paper-ingest-progress"]').exists()).toBe(false);
+        expect(wrapper.find('[data-testid="paper-identifiers"]').text()).toContain("10.1000/xyz");
+        expect(wrapper.find('[data-testid="category-chips"]').text()).toContain("Machine Learning");
+        expect(wrapper.text()).toContain("Rating: 4/5");
+        expect(router.currentRoute.value.fullPath).toBe("/papers/p1");
+        expect(useIngestJobs().jobIdForPaper("p1")).toBe("j1");
+        wrapper.unmount();
+    });
+
+    it("shows Change source and the last failure for a failed paper", async () => {
+        const failed = makePaper({
+            id: "p1",
+            title: "Failed Stub",
+            status: "failed",
+            source: null,
+            has_pdf: false,
+            doi: null,
+            arxiv_id: "2101.00001",
+            openalex_id: null,
+            ingest_error: "Source download failed: 404"
+        });
+        createPaperFetch({
+            "GET /api/v1/papers/p1": () => mockResponse(failed),
+            "GET /api/v1/papers/p1/outline": () => mockResponse({ ...OUTLINE, sections: [], figures: [] })
+        });
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="ingest-paper-action"]').exists()).toBe(true));
+        expect(wrapper.find('[data-testid="ingest-paper-action"]').text()).toContain("Change source");
+        expect(wrapper.text()).toContain("Ingestion error: Source download failed: 404");
+
+        await wrapper.find('[data-testid="ingest-paper-action"]').trigger("click");
+        await flushPromises();
+        expect(wrapper.find('[data-testid="targeted-ingest-dialog"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="target-last-failure"]').text()).toContain("Source download failed: 404");
+        expect(wrapper.find('[data-field="identifier"] input').element).toHaveProperty("value", "2101.00001");
+    });
+
+    it("does not offer the ingest action on a ready paper", async () => {
+        createPaperFetch();
+        const wrapper = await mountPaper();
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Attention Is All You Need"));
+        expect(wrapper.find('[data-testid="ingest-paper-action"]').exists()).toBe(false);
     });
 });
 

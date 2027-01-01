@@ -5,6 +5,12 @@ export type IngestMode = "upload" | "url" | "identifier";
 
 export type IngestField = IngestMode | "file" | "year" | "title" | "venue" | "abstract" | "doi" | "arxiv_id" | "openalex_id";
 
+export interface IdentifierContradiction {
+    existing?: string;
+    candidate?: string;
+    values?: string[];
+}
+
 export interface MappedIngestError {
     title: string;
     message: string;
@@ -12,8 +18,16 @@ export interface MappedIngestError {
     formErrors: string[];
     conflictPaperIds: string[];
     conflictIdentifiers: Record<string, string>;
+    contradictions: Record<string, IdentifierContradiction>;
+    identityMismatch: boolean;
+    activeJobId: string | null;
+    notEligible: boolean;
     notify: boolean;
     status: number | null;
+}
+
+export interface MapApiErrorOptions {
+    targetPaperId?: string;
 }
 
 export function isActivePaperStatus(status: PaperStatus): boolean {
@@ -228,7 +242,32 @@ function conflictPaperIdsFrom(details: Record<string, unknown>): string[] {
     return raw.filter((item): item is string => typeof item === "string");
 }
 
-export function mapApiError(error: unknown, mode: IngestMode): MappedIngestError {
+function contradictionsFrom(details: Record<string, unknown>): Record<string, IdentifierContradiction> {
+    const raw = details.contradictions;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+    const result: Record<string, IdentifierContradiction> = {};
+    for (const [key, value] of Object.entries(raw)) {
+        if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
+        const record = value as Record<string, unknown>;
+        const entry: IdentifierContradiction = {};
+        if (typeof record.existing === "string") entry.existing = record.existing;
+        if (typeof record.candidate === "string") entry.candidate = record.candidate;
+        if (Array.isArray(record.values)) {
+            entry.values = record.values.filter((item): item is string => typeof item === "string");
+        }
+        if (entry.existing !== undefined || entry.candidate !== undefined || entry.values !== undefined) {
+            result[key] = entry;
+        }
+    }
+    return result;
+}
+
+export function isIdentityMismatchMessage(message: string | null | undefined): boolean {
+    if (!message) return false;
+    return /identifiers (?:contradict target paper|resolve to different papers)/i.test(message);
+}
+
+export function mapApiError(error: unknown, mode: IngestMode, options: MapApiErrorOptions = {}): MappedIngestError {
     if (!isApiError(error)) {
         const message = "Could not reach the API. Is the backend running?";
         return {
@@ -238,6 +277,10 @@ export function mapApiError(error: unknown, mode: IngestMode): MappedIngestError
             formErrors: [message],
             conflictPaperIds: [],
             conflictIdentifiers: {},
+            contradictions: {},
+            identityMismatch: false,
+            activeJobId: null,
+            notEligible: false,
             notify: true,
             status: null
         };
@@ -247,6 +290,10 @@ export function mapApiError(error: unknown, mode: IngestMode): MappedIngestError
     const formErrors: string[] = [];
     let conflictPaperIds: string[] = [];
     let conflictIdentifiers: Record<string, string> = {};
+    let contradictions: Record<string, IdentifierContradiction> = {};
+    let identityMismatch = false;
+    let activeJobId: string | null = null;
+    let notEligible = false;
     let title = error.message;
     let notify = true;
 
@@ -272,9 +319,47 @@ export function mapApiError(error: unknown, mode: IngestMode): MappedIngestError
             formErrors.push(error.message);
         }
     } else if (error.status === 409 && error.code === "paper_conflict") {
-        title = "Conflicting identifiers";
-        conflictPaperIds = conflictPaperIdsFrom(error.details);
-        conflictIdentifiers = conflictIdentifiersFrom(error.details);
+        const targetPaperId = options.targetPaperId;
+        const parsedContradictions = contradictionsFrom(error.details);
+        const rawPaperIds = conflictPaperIdsFrom(error.details);
+        const rawConflictIdentifiers = conflictIdentifiersFrom(error.details);
+        contradictions = parsedContradictions;
+        identityMismatch =
+            Object.keys(parsedContradictions).length > 0 ||
+            (targetPaperId !== undefined && rawPaperIds.length > 0 && rawPaperIds.every(paperId => paperId === targetPaperId));
+        if (targetPaperId !== undefined) {
+            conflictPaperIds = rawPaperIds.filter(paperId => paperId !== targetPaperId);
+            conflictIdentifiers = Object.fromEntries(Object.entries(rawConflictIdentifiers).filter(([, paperId]) => paperId !== targetPaperId));
+            const ownerFromDetails = typeof error.details.paper_id === "string" ? error.details.paper_id : null;
+            if (!identityMismatch && conflictPaperIds.length === 0 && ownerFromDetails && ownerFromDetails !== targetPaperId) {
+                conflictPaperIds = [ownerFromDetails];
+            }
+        } else {
+            conflictPaperIds = rawPaperIds;
+            conflictIdentifiers = rawConflictIdentifiers;
+        }
+        if (identityMismatch) {
+            title = "Identity mismatch";
+            if (targetPaperId !== undefined) {
+                formErrors.push("The source does not match this paper's existing identifiers. The paper was left unchanged.");
+            }
+        } else {
+            title = "Conflicting identifiers";
+        }
+        formErrors.unshift(error.message);
+        notify = true;
+    } else if (error.status === 409 && error.code === "active_job") {
+        title = "Active ingestion job";
+        activeJobId = typeof error.details.job_id === "string" ? error.details.job_id : null;
+        formErrors.push(error.message);
+        notify = true;
+    } else if (error.status === 409 && error.code === "paper_not_eligible") {
+        title = "Paper cannot be ingested";
+        notEligible = true;
+        formErrors.push(error.message);
+        notify = true;
+    } else if (error.status === 404) {
+        title = "Paper not found";
         formErrors.push(error.message);
         notify = true;
     } else if (error.status === 415) {
@@ -301,6 +386,10 @@ export function mapApiError(error: unknown, mode: IngestMode): MappedIngestError
         formErrors,
         conflictPaperIds,
         conflictIdentifiers,
+        contradictions,
+        identityMismatch,
+        activeJobId,
+        notEligible,
         notify,
         status: error.status
     };

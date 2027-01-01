@@ -7,6 +7,10 @@ import CitationList from "@/features/content/components/CitationList.vue";
 import FigureDialog from "@/features/content/components/FigureDialog.vue";
 import PaperReader from "@/features/content/components/PaperReader.vue";
 import { usePaperCitationsQuery, usePaperReferencesQuery, useSectionQuery } from "@/features/content/hooks";
+import JobProgressCard from "@/features/ingest/components/JobProgressCard.vue";
+import TargetedIngestDialog from "@/features/ingest/components/TargetedIngestDialog.vue";
+import { useIngestJobs } from "@/features/ingest/useIngestJobs";
+import { isActiveJobState, isActivePaperStatus } from "@/features/ingest/validation";
 import PaperHeader from "@/features/papers/components/PaperHeader.vue";
 import PaperMetadataEditDialog from "@/features/papers/components/PaperMetadataEditDialog.vue";
 import RelatedPaperList from "@/features/papers/components/RelatedPaperList.vue";
@@ -20,6 +24,7 @@ const props = defineProps<{ id: string }>();
 const paperQuery = usePaperQuery(() => props.id);
 const categoriesQuery = useCategoriesQuery();
 const { state, setTab, setSection, setFigure } = usePaperUrlState();
+const ingestRegistry = useIngestJobs();
 
 const paper = computed(() => paperQuery.data.value ?? null);
 const paperError = computed(() => paperQuery.error.value);
@@ -84,6 +89,29 @@ const relatedQuery = usePaperRelatedQuery(
 const ratingMutation = usePaperRatingMutation(() => props.id);
 
 const editOpen = ref(false);
+const ingestOpen = ref(false);
+
+const trackedIngest = computed(() => ingestRegistry.trackedJobForPaper(props.id));
+const trackedIngestId = computed(() => {
+    const entry = trackedIngest.value;
+    if (!entry || entry.dismissed || entry.missing) return null;
+    return entry.jobId;
+});
+const trackedIngestActive = computed(() => {
+    const entry = trackedIngest.value;
+    if (!entry || entry.dismissed || entry.missing) return false;
+    return entry.state === null || isActiveJobState(entry.state);
+});
+const showIngestProgress = computed(() => {
+    if (!paper.value) return false;
+    return isActivePaperStatus(paper.value.status) || trackedIngestActive.value;
+});
+const ingestProgressStatus = computed(() => {
+    if (paper.value && isActivePaperStatus(paper.value.status)) return paper.value.status;
+    const entry = trackedIngest.value;
+    if (entry?.paperStatus && isActivePaperStatus(entry.paperStatus)) return entry.paperStatus;
+    return "queued";
+});
 
 async function setRating(value: 1 | 2 | 3 | 4 | 5) {
     try {
@@ -147,7 +175,28 @@ const relatedError = computed(() => (relatedQuery.isError.value ? relatedQuery.e
         </div>
 
         <template v-else-if="paper">
-            <PaperHeader :paper="paper" :categories="categories" :rating-pending="ratingMutation.isPending.value" @rate="setRating" @edit="editOpen = true" />
+            <PaperHeader
+                :paper="paper"
+                :categories="categories"
+                :rating-pending="ratingMutation.isPending.value"
+                @rate="setRating"
+                @edit="editOpen = true"
+                @ingest="ingestOpen = true"
+            />
+
+            <div v-if="showIngestProgress" class="mb-4" data-testid="paper-ingest-progress">
+                <v-card variant="outlined">
+                    <v-card-text>
+                        <div class="d-flex align-center flex-wrap ga-3">
+                            <v-progress-circular indeterminate size="20" color="primary" />
+                            <span class="text-subtitle-2">Ingesting paper: {{ ingestProgressStatus }}</span>
+                        </div>
+                        <v-progress-linear indeterminate color="primary" class="mt-3" aria-label="Ingestion in progress" />
+                    </v-card-text>
+                </v-card>
+            </div>
+
+            <JobProgressCard v-if="trackedIngestId" :paper-id="id" :job-id="trackedIngestId" />
 
             <v-tabs :model-value="state.tab" class="mb-4" @update:model-value="selectTab">
                 <v-tab value="reader" data-testid="tab-reader">Reader</v-tab>
@@ -230,6 +279,7 @@ const relatedError = computed(() => (relatedQuery.isError.value ? relatedQuery.e
             </div>
 
             <PaperMetadataEditDialog v-model="editOpen" :paper="paper" />
+            <TargetedIngestDialog v-model="ingestOpen" :paper="paper" />
 
             <FigureDialog :figure-id="state.figure" :paper-id="id" :paper-title="paper.title ?? undefined" :categories="categories" @close="setFigure(null)" />
         </template>

@@ -92,6 +92,10 @@ export interface PaperIngestResponse {
     status: PaperStatus;
 }
 
+export interface PaperIngestOutcomeResponse extends PaperIngestResponse {
+    outcome: "created" | "continued";
+}
+
 export interface JobResponse {
     id: string;
     paper_id: string;

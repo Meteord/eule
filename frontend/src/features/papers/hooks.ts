@@ -4,6 +4,7 @@ import { api, headPaperPdf } from "@/api/client";
 import { useApiMutation } from "@/composables/useApiMutation";
 import { queryKeys } from "@/api/queryKeys";
 import type { NoteListResponse, PageParams, Paper, PaperOutlineResponse, PaperUpdateRequest, RatingResponse, RelatedPaperListResponse } from "@/api/types";
+import { isActivePaperStatus } from "@/features/ingest/validation";
 
 function enabledValue(enabled: MaybeRefOrGetter<boolean> | undefined): boolean {
     return enabled === undefined ? true : Boolean(toValue(enabled));
@@ -16,7 +17,12 @@ export function usePaperQuery(id: MaybeRefOrGetter<string>) {
         queryFn: ({ signal }) => api.get<Paper>(`/papers/${encodeURIComponent(resolvedId.value)}`, { signal }),
         enabled: computed(() => resolvedId.value.length > 0),
         staleTime: 30_000,
-        retry: false
+        retry: false,
+        refetchInterval: query => {
+            const paper = query.state.data;
+            return paper && isActivePaperStatus(paper.status) ? 2000 : false;
+        },
+        refetchIntervalInBackground: false
     });
 }
 
