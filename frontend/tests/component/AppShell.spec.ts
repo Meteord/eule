@@ -29,7 +29,7 @@ describe("AppShell", () => {
 
         await clickNav("Ingest");
         await vi.waitFor(() => expect(router.currentRoute.value.name).toBe("ingest"));
-        expect(wrapper.text()).toContain("Upload, URL and identifier forms");
+        expect(wrapper.text()).toContain("Add papers");
 
         await clickNav("Categories");
         await vi.waitFor(() => expect(router.currentRoute.value.name).toBe("categories"));

@@ -1,6 +1,7 @@
 import { afterEach, vi } from "vitest";
 import { enableAutoUnmount } from "@vue/test-utils";
 import { useNotifications } from "@/composables/useNotifications";
+import { resetIngestJobs } from "@/features/ingest/useIngestJobs";
 
 enableAutoUnmount(afterEach);
 
@@ -50,4 +51,5 @@ afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     useNotifications().reset();
+    resetIngestJobs();
 });

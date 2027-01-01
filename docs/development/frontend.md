@@ -27,10 +27,12 @@ frontend/
       types.ts              hand-written request/response types (snake_case)
       queryKeys.ts          hierarchical query-key factory
       queryClient.ts        createQueryClient() with shared defaults
-      hooks/                usePapers, usePaper, useSearch, useCategories, useCreateCategory
-    components/             shared LoadingState, ErrorState, EmptyState
+      hooks/                usePapers, usePaper, useSearch, useCategories, useCreateCategory, ingest mutations
+      ingest.ts, jobs.ts, papers.ts  request functions, job polling hook and jobPollInterval
+    components/             shared LoadingState, ErrorState, EmptyState, PaperStatusChip
     composables/            useNotifications, useApiMutation
     features/shell/         AppShell, AppSnackbar
+    features/ingest/        IngestForm, FileDropZone, JobProgressCard, PaperStatusList/Row, validation, job registry
     pages/                  SearchPage, PaperDetailPage, IngestPage, CategoriesPage, NotFoundPage
     plugins/vuetify.ts      theme palettes and component defaults
     router/                 routes.ts + history router
@@ -41,7 +43,7 @@ frontend/
     component/              states, AppShell and placeholder page specs
 ```
 
-Routes currently cover `/` (Search), `/papers/:id` (Paper detail), `/ingest` (Ingest), `/categories` (Categories) and a catch-all 404. Shared domain-neutral UI goes in `src/components/`; feature-specific components and composables go in `src/features/<domain>/`. Server-state hooks live in `src/api/hooks/` for now; #71–#73 add feature pages and hooks following the same conventions.
+Routes currently cover `/` (Search), `/papers/:id` (Paper detail), `/ingest` (Ingest), `/categories` (Categories) and a catch-all 404. Shared domain-neutral UI goes in `src/components/`; feature-specific components and composables go in `src/features/<domain>/`. Server-state hooks live in `src/api/hooks/` and the resource modules in `src/api/`; #71 and #73 add feature pages and hooks following the same conventions. The ingest feature keeps active job ids in a module-scoped registry (`src/features/ingest/useIngestJobs.ts`), polls them with Vue Query (`useJob`) using `jobPollInterval`, stops on terminal/404 states and invalidates paper queries when a job finishes.
 
 ## Running locally
 
@@ -115,4 +117,4 @@ Tests use Vitest + jsdom + `@vue/test-utils`:
 
 ## Scope note
 
-The first frontend slice covers the app shell, typed API client, query hooks for papers/search/categories and placeholder pages. It deliberately has **no** `/ask`, `/conflicts` or graph-visualization routes or code. Feature pages and hooks for search/paper detail (#71), ingestion (#72) and notes/categories management (#73) build on this foundation. Auth/login pages and router guards, OpenAPI-generated TypeScript types, SSR and SPA containerization/static serving are out of scope for now.
+The first frontend slice covers the app shell, typed API client, query hooks for papers/search/categories and placeholder pages; ingestion (#72) adds the `/ingest` workflow, job polling and retry while the remaining feature pages for search/paper detail (#71) and notes/categories management (#73) build on the same foundation. It deliberately has **no** `/ask`, `/conflicts` or graph-visualization routes or code. Auth/login pages and router guards, OpenAPI-generated TypeScript types, SSR and SPA containerization/static serving are out of scope for now.
