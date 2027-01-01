@@ -1,7 +1,7 @@
 """Uniform API error envelope handling (ADR 0015)."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -103,6 +103,31 @@ def _http_error_code(status_code: int) -> str:
     return _STATUS_CODES.get(status_code, f"http_{status_code}")
 
 
+def sanitized_validation_errors(
+    errors: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Return safe validation error entries without echoing request input.
+
+    Pydantic includes the rejected ``input`` and exception ``ctx`` by default.
+    Public API errors must not echo submitted values (which may contain internal
+    blob keys or other sensitive data), so only the error type, location and
+    message are exposed. Extra-field errors also omit the rejected field name.
+    """
+    sanitized: list[dict[str, Any]] = []
+    for error in errors:
+        loc = list(error.get("loc", ()))
+        if error.get("type") == "extra_forbidden" and loc:
+            loc = loc[:-1]
+        sanitized.append(
+            {
+                "type": error.get("type", "value_error"),
+                "loc": loc,
+                "msg": error.get("msg", "Invalid value"),
+            }
+        )
+    return sanitized
+
+
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(LLMConfigurationError)
     async def _handle_llm_configuration(_: Request, exc: LLMConfigurationError) -> JSONResponse:
@@ -154,7 +179,7 @@ def register_error_handlers(app: FastAPI) -> None:
             422,
             "validation_error",
             "Request validation failed",
-            {"errors": jsonable_encoder(exc.errors())},
+            {"errors": jsonable_encoder(sanitized_validation_errors(exc.errors()))},
         )
 
     @app.exception_handler(PaperConflictError)

@@ -9,7 +9,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.api.dependencies import get_blob_store, get_job_service, get_papers_repository
-from app.api.errors import ApiError, ErrorResponse
+from app.api.errors import ApiError, ErrorResponse, sanitized_validation_errors
 from app.core.config import DEFAULT_INGEST_MAX_PDF_BYTES
 from app.graph.papers import (
     PaperRepositoryProtocol,
@@ -84,7 +84,7 @@ def _json_validation_error(exc: ValidationError) -> ApiError:
         422,
         "validation_error",
         "Request validation failed",
-        {"errors": jsonable_encoder(exc.errors(include_url=False, include_context=False))},
+        {"errors": jsonable_encoder(sanitized_validation_errors(exc.errors()))},
     )
 
 

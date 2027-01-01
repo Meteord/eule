@@ -45,6 +45,8 @@ def test_papers_api_integration_happy_path_and_manual_revert(
     assert list_body["offset"] == 0
     assert list_body["total"] == 1
     assert list_body["items"][0]["id"] == paper_id
+    assert list_body["items"][0]["has_pdf"] is False
+    assert "pdf_blob" not in list_body["items"][0]
 
     filtered = api_client.get("/api/v1/papers", params={"status": "ready", "year": "2024"})
     assert filtered.status_code == 200
@@ -64,6 +66,8 @@ def test_papers_api_integration_happy_path_and_manual_revert(
     assert detail_body["abstract"] == "Automatic abstract"
     assert detail_body["doi"] == "10.1000/api"
     assert detail_body["manual_fields"] == []
+    assert detail_body["has_pdf"] is False
+    assert "pdf_blob" not in detail_body
     assert not any(key.startswith("auto_") for key in detail_body)
 
     patched = api_client.patch(f"/api/v1/papers/{paper_id}", json={"title": "Manual title"})
