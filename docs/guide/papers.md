@@ -39,6 +39,18 @@ Permanent failures set `status = 'failed'` and store the reason in `ingest_error
 - **Chunks** are retrieval-sized passages inside exactly one section (target 400–700 tokens, 10–15 % overlap, never crossing a section boundary). Chunks are what semantic and full-text search match on; hits are grouped back under their paper. Chunks carry no user data and are always replaced on re-ingest.
 - **Figures** are extracted images (including tables) with label, caption, OCR text, page, bounding box and a blob reference for the crop. Figures appear inline in the section reader and as search results with thumbnail and caption. Re-ingest matches figures first by identical `image_blob` content hash, then by normalized label plus occurrence ordinal, keeping the UUID and updating properties in place. Unlabeled figures that match neither rule are unmatched.
 
+## Reading content
+
+The read-side content API serves everything needed to render a paper:
+
+- `GET /api/v1/papers/{id}/outline` lists ordered sections and figure anchors (`image_url` is `null` when a figure has no crop).
+- `GET /api/v1/sections/{id}` returns the reconstructed canonical section `text` without duplicated chunk overlap plus the ordered chunks and their character spans.
+- `GET /api/v1/figures/{id}` returns caption, OCR text, page, bounding box and `image_url`; `GET /api/v1/figures/{id}/image` streams the PNG crop.
+- `GET /api/v1/papers/{id}/pdf` streams the stored PDF with a strong content-hash `ETag`, `If-None-Match` caching and single byte-range requests.
+- `GET /api/v1/papers/{id}/references` and `GET /api/v1/papers/{id}/citations` list outgoing and incoming citations with `parsed` or `manual` provenance and `limit`/`offset` pagination.
+
+Streamed blobs never expose storage keys, blob directories or filesystem paths in responses. Missing papers, sections, figures and blobs return the standard `404` error envelope.
+
 ## Citations and related papers
 
 Reference lists parsed by GROBID become `CITES` edges to papers (or stubs). There is one edge per ordered paper pair with `source` `"parsed"` or `"manual"`. Parsed writes never overwrite or duplicate a manual edge; manually adding a citation that is already parsed promotes the existing edge to manual. Stale cleanup removes only the paper's outgoing parsed edges, leaving manual, incoming and note citations untouched. On the Mistral OCR path, reference extraction is a known gap until an LLM-based extractor is added.
