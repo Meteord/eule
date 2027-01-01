@@ -37,9 +37,20 @@ pnpm dev        # http://localhost:5174/eule/
 
 `pnpm build`, `pnpm check:links` and `pnpm lint` run the same checks as CI. See [docs/development/docs.md](docs/development/docs.md) for how the site is laid out.
 
+## Quick start
+
+Start the complete local stack (Neo4j, RustFS, GROBID, API, worker and SPA) with Podman:
+
+```bash
+cp .env.example .env          # set Neo4j and RustFS credentials in .env
+podman compose --env-file .env -f infra/compose.yaml up -d --build
+```
+
+Open `http://localhost:5173`. See [docs/operations/local-stack.md](docs/operations/local-stack.md) for host development and troubleshooting.
+
 ## Frontend
 
-The SPA lives in `frontend/` (Vue 3, Vite, TypeScript, Vuetify 3, Vue Router, `@tanstack/vue-query`; no Pinia or Tailwind). Start the API on `:8000` first (see [docs/operations/local-stack.md](docs/operations/local-stack.md)), then:
+The SPA lives in `frontend/` (Vue 3, Vite, TypeScript, Vuetify 3, Vue Router, `@tanstack/vue-query`; no Pinia or Tailwind). With the dependency stack running (see [docs/operations/local-stack.md](docs/operations/local-stack.md)), you can develop on the host:
 
 ```bash
 cd frontend

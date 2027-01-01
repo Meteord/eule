@@ -11,7 +11,7 @@ Eule is configured through environment variables with the `EULE_` prefix. They a
 cp .env.example .env
 ```
 
-- Compose reads the same root `.env` via `--env-file .env`.
+- Compose reads the same root `.env` via `--env-file .env`. The `api` and `worker` services also receive it via `env_file`, but compose overrides the container endpoints and data paths (`EULE_NEO4J_URI=bolt://neo4j:7687`, `EULE_BLOB_S3_ENDPOINT_URL=http://rustfs:9000`, `EULE_GROBID_URL=http://grobid:8070`, `EULE_QUEUE_DB_PATH=/data/queue.db`, `EULE_BLOB_DIR=/data/blobs`). The `localhost` values in `.env` remain for host development. A local embedding server on the host must be reachable from the container (for example `http://host.containers.internal:<port>/v1`) or the backend run on the host.
 - The backend loads the variables in `backend/app/core/config.py` with pydantic-settings.
 - **Never commit `.env` or API keys.** The repo runs detect-secrets on every commit and gitleaks over history in CI.
 

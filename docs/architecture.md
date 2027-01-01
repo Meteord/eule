@@ -62,17 +62,17 @@ flowchart LR
 | `api`              | `backend/app/api/`                            | REST API. Reads and writes Neo4j, enqueues ingestion jobs, embeds queries and notes.                                                                                                                         |
 | `worker`           | `backend/app/workers/`, `backend/app/ingest/` | Runs ingestion and embedding jobs: resolve, fetch, parse, structure, embed. Same code base as the API, separate process.                                                                                     |
 | `storage`          | `backend/app/storage/`                        | `BlobStore` interface, filesystem and S3 implementations: SHA-256 content keys, streaming I/O with a bounded spool, typed missing/corrupt errors. Filesystem paths and S3 coordinates stay internal.         |
-| `web`              | `frontend/`                                   | Vue 3 SPA (Vuetify 3), served by the Vite dev server in development.                                                                                                                                         |
+| `web`              | `frontend/`                                   | Vue 3 SPA (Vuetify 3): Vite dev server on the host, or static build served by Caddy in the `frontend` container with same-origin `/api` proxy (ADR 0025).                                                    |
 | `neo4j`            | `infra/compose.yaml`                          | The only knowledge store, including full-text and vector indexes.                                                                                                                                            |
 | `rustfs`           | `infra/compose.yaml`                          | Local S3-compatible object store (Apache-2.0) for blobs on the `rustfs_data` named volume; `rustfs-init` creates the configured bucket.                                                                      |
-| `sqlite`           | file on a local path (config)                 | Huey queue and operational ingestion job records (stage, state, attempts, timestamps, last error). Not a system of record.                                                                                   |
+| `sqlite`           | file on a host path or `eule_data` volume     | Huey queue and operational ingestion job records (stage, state, attempts, timestamps, last error). Not a system of record.                                                                                   |
 | `blobs`            | RustFS/S3 endpoint or local path (config)     | PDFs and extracted figure images, content-addressed by SHA-256 (ADR 0019).                                                                                                                                   |
 | `grobid`           | `infra/compose.yaml`                          | Scholarly PDF → TEI XML: header, sections, references, figure captions.                                                                                                                                      |
 | Mistral OCR        | external API                                  | Fallback text extraction for scanned or hard PDFs.                                                                                                                                                           |
 | Embedding provider | external API                                  | Embeddings for all registered spaces through the registry/provider boundary; provider chosen in configuration (`openai_compatible` HTTP adapter is text-only; image-capable providers are pluggable).        |
 | `llm`              | external API (config)                         | API-based chat/tool-calling models behind the provider boundary in `app/llm/` (ADR 0021), implemented with PydanticAI (ADR 0023): queries, tool calls, usage. Used by `/ask`; ingestion-time LLM jobs later. |
 
-Local development ports: SPA `5173` (proxies `/api` to `8000`), API `8000`, Neo4j `7687` (bolt) / `7474` (browser), GROBID `8070`, RustFS S3 API `9000` / console `9001`. Container ports are bound to `127.0.0.1` only; the API is unauthenticated and must stay local (ADR 0006, ADR 0014).
+Local ports: SPA `5173` (Vite dev proxy or Caddy in the frontend container forwarding `/api` to the API), API `8000`, Neo4j `7687` (bolt) / `7474` (browser), GROBID `8070`, RustFS S3 API `9000` / console `9001`. Container ports are bound to `127.0.0.1` only; the API is unauthenticated and must stay local (ADR 0006, ADR 0014, ADR 0025).
 
 ## 3. Data model
 
@@ -305,15 +305,15 @@ Development: the Vite dev server proxies `/api` to `http://localhost:8000`.
 
 ## 9. Deployment and operations (local)
 
-Prerequisites: Podman with a compose provider (`podman compose`, or `podman-compose`), `uv`, Python 3.12+, `pnpm`, Node LTS.
+Prerequisites for the full containerized stack: Podman with a compose provider (`podman compose`, or `podman-compose`). Host development additionally needs `uv`, Python 3.12+, `pnpm` and Node 22+.
 
-- `infra/compose.yaml` runs `neo4j` (5 community, named volume), `rustfs` (S3-compatible object store, named volume) and `grobid`; the one-shot `rustfs-init` service waits for RustFS health and creates the configured bucket. Ports bind to `127.0.0.1`. On SELinux hosts, extra bind mounts need `:Z` relabeling.
-- Configuration is environment-based with the `EULE_` prefix, loaded from a root `.env` file (see `.env.example`); secrets are never committed: Neo4j password, RustFS access/secret keys, `EULE_MISTRAL_API_KEY`, embedding provider key, `EULE_LLM_API_KEY`. Compose reads the same root `.env` via `--env-file`.
-- Development runs on the host: API (`uv run fastapi dev`), worker (`uv run huey_consumer ...`), frontend (`pnpm dev`).
+- `infra/compose.yaml` runs the complete stack: `neo4j` (5 community, named volume), `rustfs` (S3-compatible object store, named volume) and `grobid`, the one-shot `rustfs-init` bucket initializer, plus `api` and `worker` built from `backend/Containerfile` and `frontend` built from `frontend/Containerfile` (Caddy serving the SPA and proxying `/api`; ADR 0025). API and worker share the `eule_data` named volume for the SQLite queue database. Ports bind to `127.0.0.1`. On SELinux hosts, extra bind mounts need `:Z` relabeling.
+- Configuration is environment-based with the `EULE_` prefix, loaded from a root `.env` file (see `.env.example`); secrets are never committed: Neo4j password, RustFS access/secret keys, `EULE_MISTRAL_API_KEY`, embedding provider key, `EULE_LLM_API_KEY`. Compose reads the same root `.env` via `--env-file` and passes it to the API/worker containers while overriding internal service endpoints (`neo4j`, `rustfs`, `grobid`) and container data paths.
+- Host development remains supported: start only the dependency services with compose and run API (`uv run fastapi dev`), worker (`uv run huey_consumer ...`) and frontend (`pnpm dev`) on the host using the `localhost` values from `.env`.
 - Storage: Neo4j data volume; blob store selected by `EULE_BLOB_BACKEND` — the local stack and `.env.example` use `s3` against RustFS on the `rustfs_data` volume, while `filesystem` remains supported for offline/tests with `EULE_BLOB_DIR` (default `var/blobs`). Both backends share the content-addressed SHA-256 contract: writes hash into a bounded temporary spool before upload, reads verify against the key before streaming, duplicate writes are idempotent, and missing/corrupt blobs raise typed errors (ADR 0019). SQLite queue/job database (`EULE_QUEUE_DB_PATH`, default `var/queue.db`, not backed up) uses WAL mode and short transactions so the API and worker share it; losing it only loses pending jobs and operational job history.
 - Backups: `neo4j-admin database dump` through the compose service plus the RustFS data volume (or `EULE_BLOB_DIR` when using the filesystem backend).
 
-Future (out of scope now): `Containerfile`s for API and worker, Caddy for TLS and same-origin serving, managed Neo4j, authentication, migration tooling and blob garbage collection; any OCI runtime works (ADR 0014).
+Future (out of scope now): TLS and authenticated remote deployment, managed Neo4j, migration tooling and blob garbage collection; any OCI runtime works (ADR 0014, ADR 0025).
 
 ### Configuration reference
 
@@ -330,6 +330,6 @@ The environment variable reference lives in [Configuration](operations/configura
 - Image-example search and page-image embeddings.
 - Figure-to-section association for exact inline figure placement: current outline uses ordered paper-level anchors; options and recommendation are in [ADR 0024](adr/0024-figure-section-association.md).
 - Graph visualization UI.
-- Containerization and cloud deployment.
+- Cloud deployment and TLS (local containerization is covered by ADR 0025).
 - CI pipeline (lint, tests, retrieval evaluation).
 - Backup automation.

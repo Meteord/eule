@@ -1,6 +1,6 @@
 # 0014. Local-only deployment with Podman
 
-- Status: Accepted
+- Status: Superseded by [0025](0025-containerized-local-stack.md)
 - Date: 2026-12-31
 
 ## Context

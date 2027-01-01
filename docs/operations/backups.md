@@ -14,7 +14,7 @@ Eule keeps state in its dependency services plus its configuration. Back them up
 | Blob directory (filesystem backend) | `EULE_BLOB_DIR` (default `var/blobs`)     | Only when `EULE_BLOB_BACKEND=filesystem`; same content-addressed blobs                 |
 | Configuration and secrets           | root `.env`                               | Contains passwords and API keys; store securely, never in the repo                     |
 
-`EULE_QUEUE_DB_PATH` (the SQLite queue/job database) is **not** a system of record. It holds Huey queue tasks and operational job records; losing it loses queued work and job history, but graph data remains intact. Recovery (`recover_pending_ingestion`) re-enqueues papers whose graph status is still pending and recovers active jobs without touching Neo4j data. Do not back it up expecting to restore job history; restart the worker and API on a clean database instead.
+`EULE_QUEUE_DB_PATH` (the SQLite queue/job database; on the `eule_data` named volume in the compose stack) is **not** a system of record. It holds Huey queue tasks and operational job records; losing it loses queued work and job history, but graph data remains intact. Recovery (`recover_pending_ingestion`) re-enqueues papers whose graph status is still pending and recovers active jobs without touching Neo4j data. Do not back it up expecting to restore job history; restart the worker and API on a clean database instead.
 
 ## Taking a backup
 
