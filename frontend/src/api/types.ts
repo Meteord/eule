@@ -275,6 +275,24 @@ export interface NoteResponse {
 
 export type NoteListResponse = Paginated<NoteResponse>;
 
+export interface NoteCreateRequest {
+    kind: NoteKind;
+    title: string;
+    body: string;
+    parent: NoteParent;
+    citations: string[];
+    links: NoteLink[];
+}
+
+export interface NoteUpdateRequest {
+    kind?: NoteKind;
+    title?: string;
+    body?: string;
+    parent?: NoteParent;
+    citations?: string[];
+    links?: NoteLink[];
+}
+
 // --- Search ---
 
 export type SearchMode = "hybrid" | "keyword" | "semantic";
@@ -388,6 +406,8 @@ export interface Category {
     parent_id: string | null;
 }
 
+export type CategoryResponse = Category;
+
 export interface CategoryTreeNode extends Category {
     children: CategoryTreeNode[];
 }
@@ -399,6 +419,12 @@ export interface CategoryListResponse {
 
 export type CategoryCreateRequest = {
     name: string;
+    description?: string | null;
+    parent_id?: string | null;
+};
+
+export type CategoryUpdateRequest = {
+    name?: string;
     description?: string | null;
     parent_id?: string | null;
 };

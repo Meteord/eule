@@ -9,8 +9,8 @@ import PaperReader from "@/features/content/components/PaperReader.vue";
 import { usePaperCitationsQuery, usePaperReferencesQuery, useSectionQuery } from "@/features/content/hooks";
 import PaperHeader from "@/features/papers/components/PaperHeader.vue";
 import PaperMetadataEditDialog from "@/features/papers/components/PaperMetadataEditDialog.vue";
-import PaperNotesPreview from "@/features/papers/components/PaperNotesPreview.vue";
 import RelatedPaperList from "@/features/papers/components/RelatedPaperList.vue";
+import NoteTree from "@/features/notes/NoteTree.vue";
 import { usePaperUrlState, type PaperTab } from "@/features/papers/composables/usePaperUrlState";
 import { usePaperNotesQuery, usePaperOutlineQuery, usePaperQuery, usePaperRatingMutation, usePaperRelatedQuery } from "@/features/papers/hooks";
 import { useCategoriesQuery } from "@/features/categories/hooks";
@@ -52,22 +52,18 @@ const notesTotal = computed<number | null>(() => notesPreviewQuery.data.value?.t
 const referencesOffset = ref(0);
 const citationsOffset = ref(0);
 const relatedOffset = ref(0);
-const notesOffset = ref(0);
 const referencesLimit = 20;
 const citationsLimit = 20;
 const relatedLimit = 10;
-const notesLimit = 20;
 
 const referencesPage = computed(() => ({ limit: referencesLimit, offset: referencesOffset.value }));
 const citationsPage = computed(() => ({ limit: citationsLimit, offset: citationsOffset.value }));
 const relatedPage = computed(() => ({ limit: relatedLimit, offset: relatedOffset.value }));
-const notesPage = computed(() => ({ limit: notesLimit, offset: notesOffset.value }));
 
 watch([() => props.id, () => state.value.tab], () => {
     referencesOffset.value = 0;
     citationsOffset.value = 0;
     relatedOffset.value = 0;
-    notesOffset.value = 0;
 });
 
 const referencesQuery = usePaperReferencesQuery(
@@ -84,11 +80,6 @@ const relatedQuery = usePaperRelatedQuery(
     () => props.id,
     relatedPage,
     computed(() => paperLoaded.value && state.value.tab === "related")
-);
-const notesQuery = usePaperNotesQuery(
-    () => props.id,
-    notesPage,
-    computed(() => paperLoaded.value && state.value.tab === "notes")
 );
 const ratingMutation = usePaperRatingMutation(() => props.id);
 
@@ -118,10 +109,6 @@ function setRelatedPage(offset: number) {
     relatedOffset.value = offset;
 }
 
-function setNotesPage(offset: number) {
-    notesOffset.value = offset;
-}
-
 function outlineLoading() {
     return outlineQuery.isLoading.value;
 }
@@ -135,7 +122,6 @@ const sectionError = computed(() => (sectionQuery.isError.value ? sectionQuery.e
 const referencesError = computed(() => (referencesQuery.isError.value ? referencesQuery.error.value : null));
 const citationsError = computed(() => (citationsQuery.isError.value ? citationsQuery.error.value : null));
 const relatedError = computed(() => (relatedQuery.isError.value ? relatedQuery.error.value : null));
-const notesError = computed(() => (notesQuery.isError.value ? notesQuery.error.value : null));
 </script>
 
 <template>
@@ -183,6 +169,9 @@ const notesError = computed(() => (notesQuery.isError.value ? notesQuery.error.v
                     :section="sectionQuery.data.value ?? null"
                     :section-loading="sectionLoading()"
                     :section-error="sectionError"
+                    :paper-id="id"
+                    :paper-title="paper.title ?? undefined"
+                    :categories="categories"
                     @retry-outline="outlineQuery.refetch()"
                     @select-section="sectionId => setSection(sectionId)"
                     @retry-section="sectionQuery.refetch()"
@@ -237,23 +226,12 @@ const notesError = computed(() => (notesQuery.isError.value ? notesQuery.error.v
             </div>
 
             <div v-else-if="state.tab === 'notes'" data-testid="tab-panel-notes">
-                <PaperNotesPreview
-                    :items="notesQuery.data.value?.items ?? []"
-                    :total="notesQuery.data.value?.total ?? 0"
-                    :limit="notesQuery.data.value?.limit ?? notesLimit"
-                    :offset="notesQuery.data.value?.offset ?? notesOffset"
-                    :categories="categories"
-                    :loading="notesQuery.isLoading.value"
-                    :fetching="notesQuery.isFetching.value"
-                    :error="notesError"
-                    @retry="notesQuery.refetch()"
-                    @page="setNotesPage"
-                />
+                <NoteTree :parent="{ type: 'paper', id }" :categories="categories" :paper-id="id" :paper-title="paper.title ?? undefined" />
             </div>
 
             <PaperMetadataEditDialog v-model="editOpen" :paper="paper" />
 
-            <FigureDialog :figure-id="state.figure" @close="setFigure(null)" />
+            <FigureDialog :figure-id="state.figure" :paper-id="id" :paper-title="paper.title ?? undefined" :categories="categories" @close="setFigure(null)" />
         </template>
     </section>
 </template>

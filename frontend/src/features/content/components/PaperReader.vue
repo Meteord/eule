@@ -2,7 +2,8 @@
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorState from "@/components/ErrorState.vue";
 import LoadingState from "@/components/LoadingState.vue";
-import type { PaperOutlineResponse, SectionResponse } from "@/api/types";
+import type { CategoryTreeNode, PaperOutlineResponse, SectionResponse } from "@/api/types";
+import AnchorNotes from "@/features/notes/AnchorNotes.vue";
 import FigureAnchorList from "./FigureAnchorList.vue";
 import SectionContentView from "./SectionContentView.vue";
 import SectionOutline from "./SectionOutline.vue";
@@ -16,10 +17,16 @@ withDefaults(
         section: SectionResponse | null;
         sectionLoading?: boolean;
         sectionError?: unknown | null;
+        paperId?: string;
+        paperTitle?: string;
+        categories?: CategoryTreeNode[];
     }>(),
     {
         outlineLoading: false,
-        sectionLoading: false
+        sectionLoading: false,
+        paperId: undefined,
+        paperTitle: undefined,
+        categories: () => []
     }
 );
 
@@ -42,6 +49,14 @@ const emit = defineEmits<{
                 </v-col>
                 <v-col cols="12" md="8">
                     <SectionContentView :section="section" :loading="sectionLoading" :error="sectionError" @retry="emit('retry-section')" />
+                    <AnchorNotes
+                        v-if="section && paperId"
+                        :parent="{ type: 'section', id: section.id }"
+                        :label="`Section: ${section.title || section.kind}`"
+                        :paper-id="paperId"
+                        :paper-title="paperTitle"
+                        :categories="categories"
+                    />
                 </v-col>
             </v-row>
             <FigureAnchorList :figures="outline.figures" @open="id => emit('open-figure', id)" />

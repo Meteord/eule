@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
 import SearchPage from "@/pages/SearchPage.vue";
-import { CATEGORIES, FIGURE_HIT, FIGURE_HIT as FIGURE_WITHOUT_PAPER, PAPER_HIT, searchResponse } from "../../helpers/fixtures";
+import { CATEGORIES, FIGURE_HIT, FIGURE_HIT as FIGURE_WITHOUT_PAPER, NOTE_HIT, PAPER_HIT, searchResponse } from "../../helpers/fixtures";
 import { errorEnvelope, mockResponse, stubFetch } from "../../helpers/fetch";
 import { createTestRouter, mountWithPlugins } from "../../helpers/mount";
 
@@ -61,6 +61,7 @@ describe("SearchPage", () => {
         expect(wrapper.text()).toContain("Figure 1");
         expect(wrapper.find('[data-hit-type="paper"] a').attributes("href")).toBe("/papers/p1?section=s1");
         expect(wrapper.findAll("a").some(link => link.attributes("href") === "/papers/p1?tab=notes")).toBe(true);
+        expect(wrapper.findAll("a").some(link => link.attributes("href") === "/papers/p1?note=n1")).toBe(true);
         expect(wrapper.findAll("a").some(link => link.attributes("href") === "/papers/p1?tab=reader&figure=f1")).toBe(true);
 
         await vi.waitFor(() => expect(wrapper.find('[data-hit-type="figure"] img').exists()).toBe(true));
@@ -276,5 +277,24 @@ describe("SearchPage", () => {
         await figureButton!.trigger("click");
         await flushPromises();
         expect(document.body.textContent).toContain("Transformer architecture");
+    });
+
+    it("links standalone note hits to the global note query", async () => {
+        createSearchFetch(() =>
+            mockResponse(
+                searchResponse({
+                    total: 1,
+                    hits: [
+                        {
+                            ...NOTE_HIT,
+                            payload: { ...NOTE_HIT.payload, paper: null }
+                        }
+                    ]
+                })
+            )
+        );
+        const wrapper = await mountWithPlugins(SearchPage, { router: createTestRouter("/?q=attention") });
+        await vi.waitFor(() => expect(wrapper.text()).toContain("Attention note"));
+        expect(wrapper.findAll("a").some(link => link.attributes("href") === "/?note=n1")).toBe(true);
     });
 });
