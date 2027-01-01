@@ -127,7 +127,7 @@ services:
       dockerfile: Containerfile
     image: eule-backend:local
     restart: unless-stopped
-    command: ["huey_consumer", "app.workers.huey", "-w", "2"]
+    command: ["huey_consumer", "app.workers.huey.huey", "-w", "2"]
     env_file:
       - ../.env
     environment:

@@ -49,7 +49,7 @@ uv run fastapi dev app/main.py
 
 # Worker (ingestion, embeddings) in a second terminal
 cd backend
-uv run huey_consumer app.workers.huey -w 2
+uv run huey_consumer app.workers.huey.huey -w 2
 
 # Frontend on :5173, proxies /api to :8000
 cd frontend
@@ -73,7 +73,7 @@ Host processes use the `localhost` endpoints from `.env` (`bolt://localhost:7687
 | `rustfs`      | `127.0.0.1:9000` S3 API, `9001` console | Blob data in the `rustfs_data` named volume; healthcheck `/health/ready`           |
 | `rustfs-init` | none                                    | One-shot bucket initialization after RustFS is healthy; exits 0                    |
 | `api`         | `127.0.0.1:8000`                        | Built from `backend/Containerfile`; unauthenticated, localhost only                |
-| `worker`      | none                                    | Same image as `api`; runs `huey_consumer app.workers.huey -w 2`                    |
+| `worker`      | none                                    | Same image as `api`; runs `huey_consumer app.workers.huey.huey -w 2`                    |
 | `frontend`    | `127.0.0.1:5173` → Caddy `8080`         | Built from `frontend/Containerfile`; non-root Caddy, serves SPA and proxies `/api` |
 | Docs          | `5174` (host)                           | VitePress dev server                                                               |
 

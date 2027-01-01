@@ -3,7 +3,7 @@
 Run the worker from the repository root with::
 
     cd backend
-    uv run huey_consumer app.workers.huey -w 2
+    uv run huey_consumer app.workers.huey.huey -w 2
 
 The API and worker both build :class:`app.workers.jobs.JobService` on the same
 SQLite file. Huey only carries task notifications; ``ingest_jobs`` rows hold

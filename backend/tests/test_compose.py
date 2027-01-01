@@ -121,7 +121,7 @@ def test_compose_builds_api_worker_and_frontend_with_internal_endpoints() -> Non
 
     assert services["api"]["ports"] == ["127.0.0.1:8000:8000"]
     assert "healthcheck" in services["api"]
-    assert services["worker"]["command"] == ["huey_consumer", "app.workers.huey", "-w", "2"]
+    assert services["worker"]["command"] == ["huey_consumer", "app.workers.huey.huey", "-w", "2"]
     assert services["worker"]["depends_on"]["grobid"]["condition"] == "service_healthy"
     assert services["worker"]["healthcheck"] == {"disable": True}
 

@@ -79,7 +79,7 @@ uv sync                          # install/refresh env from uv.lock
 uv add <package>                 # runtime dependency — never pip install
 uv add --dev <package>
 uv run fastapi dev app/main.py   # API on :8000
-uv run huey_consumer app.workers.huey -w 2   # worker (module path per scaffolding)
+uv run huey_consumer app.workers.huey.huey -w 2   # worker (module path per scaffolding)
 uv run pytest
 uv run ruff check . && uv run ruff format --check . && uv run ty check
 ```
