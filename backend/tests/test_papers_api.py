@@ -6,6 +6,7 @@ from app.main import create_app
 from tests.fakes import (
     FakeNeo4jClient,
     FakePapersRepository,
+    make_author_record,
     make_paper_record,
     noop_schema_bootstrap,
 )
@@ -57,6 +58,57 @@ def test_list_papers_default_envelope_and_effective_fields() -> None:
     for item in body["items"]:
         assert not any(key.startswith("auto_") for key in item)
         assert "manual_fields" in item
+
+
+def test_paper_detail_list_and_patch_include_ordered_authors() -> None:
+    authors = (
+        make_author_record(
+            author_id="author-2",
+            name="Ada Lovelace",
+            orcid="0000-0002-1825-0097",
+            openalex_id="A123",
+        ),
+        make_author_record(author_id="author-1", name="Grace Hopper"),
+    )
+    with_authors = make_paper_record(
+        paper_id="p-authors", title="Authored", authors=authors, status="ready"
+    )
+    without_authors = make_paper_record(paper_id="p-empty", title="Empty", status="ready")
+    repository = FakePapersRepository([with_authors, without_authors])
+
+    with _client(repository) as client:
+        detail = client.get("/api/v1/papers/p-authors")
+        listed = client.get("/api/v1/papers")
+        patched = client.patch("/api/v1/papers/p-authors", json={"title": "Patched"})
+        missing = client.get("/api/v1/papers/missing")
+
+    expected_authors = [
+        {
+            "id": "author-2",
+            "name": "Ada Lovelace",
+            "orcid": "0000-0002-1825-0097",
+            "openalex_id": "A123",
+        },
+        {
+            "id": "author-1",
+            "name": "Grace Hopper",
+            "orcid": None,
+            "openalex_id": None,
+        },
+    ]
+    assert detail.status_code == 200
+    assert detail.json()["authors"] == expected_authors
+    assert patched.status_code == 200
+    assert patched.json()["title"] == "Patched"
+    assert patched.json()["authors"] == expected_authors
+
+    assert listed.status_code == 200
+    items = {item["id"]: item for item in listed.json()["items"]}
+    assert items["p-authors"]["authors"] == expected_authors
+    assert items["p-empty"]["authors"] == []
+
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "not_found"
 
 
 def test_list_papers_filters_and_pagination() -> None:

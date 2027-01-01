@@ -56,13 +56,26 @@ _DOI_PREFIXES = (
 )
 _OPENALEX_PREFIXES = ("https://openalex.org/", "http://openalex.org/", "openalex:")
 
+_AUTHORS_RETURN = """
+WITH p
+OPTIONAL MATCH (a:Author)-[authored:AUTHORED]->(p)
+WITH p, a, authored
+ORDER BY coalesce(authored.position, 0) ASC, a.id ASC
+WITH p, [item IN collect(
+    CASE WHEN a IS NULL THEN NULL
+         ELSE {id: a.id, name: a.name, orcid: a.orcid, openalex_id: a.openalex_id}
+    END
+) WHERE item IS NOT NULL] AS authors
+RETURN p {.*} AS paper, authors
+""".strip()
+
 _LOOKUP_QUERIES = {
-    "doi": "MATCH (p:Paper {doi: $value}) RETURN p {.*} AS paper",
-    "arxiv_id": "MATCH (p:Paper {arxiv_id: $value}) RETURN p {.*} AS paper",
-    "openalex_id": "MATCH (p:Paper {openalex_id: $value}) RETURN p {.*} AS paper",
-    "zotero_key": "MATCH (p:Paper {zotero_key: $value}) RETURN p {.*} AS paper",
+    "doi": f"MATCH (p:Paper {{doi: $value}}) {_AUTHORS_RETURN}",
+    "arxiv_id": f"MATCH (p:Paper {{arxiv_id: $value}}) {_AUTHORS_RETURN}",
+    "openalex_id": f"MATCH (p:Paper {{openalex_id: $value}}) {_AUTHORS_RETURN}",
+    "zotero_key": f"MATCH (p:Paper {{zotero_key: $value}}) {_AUTHORS_RETURN}",
 }
-_GET_PAPER_QUERY = "MATCH (p:Paper {id: $id}) RETURN p {.*} AS paper"
+_GET_PAPER_QUERY = f"MATCH (p:Paper {{id: $id}}) {_AUTHORS_RETURN}"
 
 
 class InvalidManualFieldError(ValueError):
@@ -84,6 +97,16 @@ class PaperConflictError(RuntimeError):
             "identifiers": self.conflicts,
             "paper_ids": list(self.paper_ids),
         }
+
+
+@dataclass(frozen=True, slots=True)
+class AuthorRecord:
+    """One paper author in authored order; API schemas are defined separately."""
+
+    id: str
+    name: str
+    orcid: str | None = None
+    openalex_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +134,7 @@ class PaperRecord:
     ingest_error: str | None = None
     created_at: str = ""
     updated_at: str = ""
+    authors: tuple[AuthorRecord, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -352,7 +376,29 @@ def _optional_status(value: Any) -> PaperStatus:
     return "stub"
 
 
-def _record_from_node(node: Mapping[str, Any]) -> PaperRecord:
+def _author_records(raw: Any) -> tuple[AuthorRecord, ...]:
+    if raw is None or isinstance(raw, (str, bytes)) or not isinstance(raw, Sequence):
+        return ()
+    authors: list[AuthorRecord] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        author_id = _optional_text(item.get("id"))
+        name = _optional_text(item.get("name"))
+        if author_id is None or name is None:
+            continue
+        authors.append(
+            AuthorRecord(
+                id=author_id,
+                name=name,
+                orcid=_optional_text(item.get("orcid")),
+                openalex_id=_optional_text(item.get("openalex_id")),
+            )
+        )
+    return tuple(authors)
+
+
+def _record_from_node(node: Mapping[str, Any], *, authors: Any = None) -> PaperRecord:
     return PaperRecord(
         id=str(node["id"]),
         title=_optional_text(node.get("title")),
@@ -375,6 +421,7 @@ def _record_from_node(node: Mapping[str, Any]) -> PaperRecord:
         ingest_error=_optional_text(node.get("ingest_error")),
         created_at=_optional_text(node.get("created_at")) or "",
         updated_at=_optional_text(node.get("updated_at")) or "",
+        authors=_author_records(authors),
     )
 
 
@@ -477,11 +524,11 @@ def create_paper_stub(tx: GraphTransaction, paper_id: str, data: PaperStubInput)
         "CREATE (p:Paper) SET p = $properties RETURN p {.*} AS paper",
         {"properties": properties},
     )
-    if normalized.authors:
-        author_payload = [
-            {"id": str(uuid.uuid4()), "name": name, "position": position}
-            for position, name in enumerate(normalized.authors)
-        ]
+    author_payload = [
+        {"id": str(uuid.uuid4()), "name": name, "position": position}
+        for position, name in enumerate(normalized.authors)
+    ]
+    if author_payload:
         tx.run(
             "MATCH (p:Paper {id: $paper_id}) "
             "UNWIND $authors AS author "
@@ -489,7 +536,7 @@ def create_paper_stub(tx: GraphTransaction, paper_id: str, data: PaperStubInput)
             "CREATE (a)-[:AUTHORED {position: author.position}]->(p)",
             {"paper_id": normalized_id, "authors": author_payload},
         )
-    return _record_from_node(rows[0]["paper"])
+    return _record_from_node(rows[0]["paper"], authors=author_payload)
 
 
 def _validate_manual_value(field_name: EditableField, value: Any) -> Any:
@@ -515,7 +562,7 @@ class PapersRepository:
             rows = tx.run(_GET_PAPER_QUERY, {"id": paper_id})
             if not rows:
                 return None
-            return _record_from_node(rows[0]["paper"])
+            return _record_from_node(rows[0]["paper"], authors=rows[0].get("authors"))
 
         return self._client.run_read(work)
 
@@ -560,7 +607,7 @@ class PapersRepository:
         where = f"WHERE {' AND '.join(filters)}" if filters else ""
         count_query = f"MATCH (p:Paper) {where} RETURN count(p) AS total"
         page_query = (
-            f"MATCH (p:Paper) {where} RETURN p {{.*}} AS paper "
+            f"MATCH (p:Paper) {where} {_AUTHORS_RETURN} "
             "ORDER BY p.created_at DESC, p.id ASC SKIP $offset LIMIT $limit"
         )
 
@@ -569,7 +616,9 @@ class PapersRepository:
             total = int(total_rows[0]["total"]) if total_rows else 0
             rows = tx.run(page_query, parameters)
             return PaperPage(
-                items=tuple(_record_from_node(row["paper"]) for row in rows),
+                items=tuple(
+                    _record_from_node(row["paper"], authors=row.get("authors")) for row in rows
+                ),
                 limit=limit,
                 offset=offset,
                 total=total,
@@ -633,7 +682,7 @@ class PapersRepository:
     def _find_identifier_match_in_tx(
         tx: GraphTransaction, data: PaperStubInput
     ) -> PaperRecord | None:
-        matches: dict[str, dict[str, Any]] = {}
+        matches: dict[str, tuple[dict[str, Any], Any]] = {}
         conflicts: dict[str, str] = {}
         for identifier in IDENTIFIER_FIELDS:
             value = getattr(data, identifier, None)
@@ -643,12 +692,13 @@ class PapersRepository:
             for row in rows:
                 paper = dict(row["paper"])
                 owner_id = str(paper["id"])
-                matches[owner_id] = paper
+                matches[owner_id] = (paper, row.get("authors"))
                 conflicts[f"{identifier}={value}"] = owner_id
         if len(matches) > 1:
             raise PaperConflictError(conflicts)
         if matches:
-            return _record_from_node(next(iter(matches.values())))
+            paper_node, authors = next(iter(matches.values()))
+            return _record_from_node(paper_node, authors=authors)
         return None
 
     @staticmethod
@@ -660,12 +710,12 @@ class PapersRepository:
         rows = tx.run(
             "MATCH (p:Paper) WHERE p.external_ids IS NOT NULL "
             "AND any(needle IN $needles WHERE p.external_ids CONTAINS needle) "
-            "RETURN p {.*} AS paper ORDER BY p.created_at ASC, p.id ASC",
+            f"{_AUTHORS_RETURN} ORDER BY p.created_at ASC, p.id ASC",
             {"needles": needles},
         )
         found: dict[str, PaperRecord] = {}
         for row in rows:
-            record = _record_from_node(row["paper"])
+            record = _record_from_node(row["paper"], authors=row.get("authors"))
             key = record.external_ids.get(REFERENCE_KEY_EXTERNAL_ID)
             if isinstance(key, str) and key in keys:
                 found.setdefault(key, record)
@@ -769,10 +819,13 @@ class PapersRepository:
 
         updates["updated_at"] = _now()
         rows = tx.run(
-            "MATCH (p:Paper {id: $id}) SET p += $updates RETURN p {.*} AS paper",
+            f"MATCH (p:Paper {{id: $id}}) SET p += $updates {_AUTHORS_RETURN}",
             {"id": existing["id"], "updates": updates},
         )
-        return PaperUpsertResult(paper=_record_from_node(rows[0]["paper"]), created=False)
+        return PaperUpsertResult(
+            paper=_record_from_node(rows[0]["paper"], authors=rows[0].get("authors")),
+            created=False,
+        )
 
     def apply_automatic_metadata(self, paper_id: str, data: PaperUpsertInput) -> PaperRecord | None:
         """Apply automatic metadata to one specific paper, preserving user data.
@@ -829,7 +882,7 @@ class PapersRepository:
                 return None
             existing = dict(rows[0]["paper"])
             if not validated:
-                return _record_from_node(existing)
+                return _record_from_node(existing, authors=rows[0].get("authors"))
 
             manual_fields = set(_parse_manual_fields(existing.get("manual_fields")))
             updates: dict[str, Any] = {}
@@ -851,11 +904,10 @@ class PapersRepository:
 
             remove_clause = " ".join(f"REMOVE p.{name}" for name in removals)
             statement = (
-                f"MATCH (p:Paper {{id: $id}}) SET p += $updates {remove_clause} "
-                "RETURN p {.*} AS paper"
+                f"MATCH (p:Paper {{id: $id}}) SET p += $updates {remove_clause} {_AUTHORS_RETURN}"
             )
             updated = tx.run(statement, {"id": paper_id, "updates": updates})
-            return _record_from_node(updated[0]["paper"])
+            return _record_from_node(updated[0]["paper"], authors=updated[0].get("authors"))
 
         return self._client.run_write(work)
 
@@ -890,8 +942,7 @@ class PapersRepository:
                 updated = tx.run(
                     "MATCH (p:Paper {id: $id}) "
                     "SET p.status = $status, p.updated_at = $updated_at "
-                    "REMOVE p.ingest_error "
-                    "RETURN p {.*} AS paper",
+                    f"REMOVE p.ingest_error {_AUTHORS_RETURN}",
                     {
                         "id": normalized_paper_id,
                         "status": status,
@@ -902,8 +953,7 @@ class PapersRepository:
                 updated = tx.run(
                     "MATCH (p:Paper {id: $id}) "
                     "SET p.status = $status, p.ingest_error = $ingest_error, "
-                    "p.updated_at = $updated_at "
-                    "RETURN p {.*} AS paper",
+                    f"p.updated_at = $updated_at {_AUTHORS_RETURN}",
                     {
                         "id": normalized_paper_id,
                         "status": status,
@@ -911,7 +961,7 @@ class PapersRepository:
                         "updated_at": now,
                     },
                 )
-            return _record_from_node(updated[0]["paper"])
+            return _record_from_node(updated[0]["paper"], authors=updated[0].get("authors"))
 
         return self._client.run_write(work)
 
@@ -929,7 +979,7 @@ class PapersRepository:
             rows = tx.run(
                 "MATCH (p:Paper {id: $id}) "
                 "SET p.pdf_blob = $pdf_blob, p.updated_at = $updated_at "
-                "RETURN p {.*} AS paper",
+                f"{_AUTHORS_RETURN}",
                 {
                     "id": normalized_paper_id,
                     "pdf_blob": normalized_blob,
@@ -938,7 +988,7 @@ class PapersRepository:
             )
             if not rows:
                 return None
-            return _record_from_node(rows[0]["paper"])
+            return _record_from_node(rows[0]["paper"], authors=rows[0].get("authors"))
 
         return self._client.run_write(work)
 
@@ -964,7 +1014,7 @@ class PapersRepository:
             raise ValueError(f"limit must be between 1 and {MAX_PAGE_SIZE}")
         normalized_title = " ".join(normalized_title.lower().split())
         normalized_author = _clean_text(first_author)
-        query = """
+        query = f"""
         MATCH (p:Paper)
         WHERE p.title IS NOT NULL
           AND ($year IS NULL OR p.year = $year)
@@ -975,12 +1025,12 @@ class PapersRepository:
           )
           AND (
             $author IS NULL
-            OR EXISTS {
+            OR EXISTS {{
               MATCH (a:Author)-[r:AUTHORED]->(p)
               WHERE r.position = 0 AND toLower(a.name) CONTAINS $author
-            }
+            }}
           )
-        RETURN p {.*} AS paper
+        {_AUTHORS_RETURN}
         ORDER BY CASE WHEN toLower(p.title) = $title THEN 0 ELSE 1 END, p.id
         LIMIT $limit
         """
@@ -993,7 +1043,7 @@ class PapersRepository:
 
         def work(tx: GraphTransaction) -> builtins.list[PaperRecord]:
             rows = tx.run(query, parameters)
-            return [_record_from_node(row["paper"]) for row in rows]
+            return [_record_from_node(row["paper"], authors=row.get("authors")) for row in rows]
 
         return self._client.run_read(work)
 

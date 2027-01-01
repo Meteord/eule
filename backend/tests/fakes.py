@@ -35,6 +35,7 @@ from app.graph.papers import (
     EDITABLE_FIELDS,
     IDENTIFIER_FIELDS,
     MAX_PAGE_SIZE,
+    AuthorRecord,
     EditableField,
     InvalidManualFieldError,
     PaperConflictError,
@@ -152,6 +153,16 @@ class FakeSchemaClient(FakeNeo4jClient):
             self.on_execute_schema(self, statement)
 
 
+def make_author_record(
+    *,
+    author_id: str = "author-1",
+    name: str = "Author",
+    orcid: str | None = None,
+    openalex_id: str | None = None,
+) -> AuthorRecord:
+    return AuthorRecord(id=author_id, name=name, orcid=orcid, openalex_id=openalex_id)
+
+
 def make_paper_record(
     *,
     paper_id: str | None = None,
@@ -159,6 +170,7 @@ def make_paper_record(
     venue: str | None = None,
     year: int | None = None,
     abstract: str | None = None,
+    authors: Iterable[AuthorRecord] = (),
     manual_fields: Iterable[EditableField] = (),
     auto_title: str | None = None,
     auto_venue: str | None = None,
@@ -184,6 +196,7 @@ def make_paper_record(
         venue=venue,
         year=year,
         abstract=abstract,
+        authors=tuple(authors),
         manual_fields=manual,
         auto_title=auto_title,
         auto_venue=auto_venue,
@@ -1011,6 +1024,7 @@ __all__ = [
     "FakeRatingsRepository",
     "FakeSchemaClient",
     "PaperConflictError",
+    "make_author_record",
     "make_category_record",
     "make_note_record",
     "make_paper_record",

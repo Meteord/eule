@@ -45,6 +45,7 @@ def test_papers_api_integration_happy_path_and_manual_revert(
     assert list_body["offset"] == 0
     assert list_body["total"] == 1
     assert list_body["items"][0]["id"] == paper_id
+    assert list_body["items"][0]["authors"] == []
     assert list_body["items"][0]["has_pdf"] is False
     assert "pdf_blob" not in list_body["items"][0]
 
@@ -66,6 +67,7 @@ def test_papers_api_integration_happy_path_and_manual_revert(
     assert detail_body["abstract"] == "Automatic abstract"
     assert detail_body["doi"] == "10.1000/api"
     assert detail_body["manual_fields"] == []
+    assert detail_body["authors"] == []
     assert detail_body["has_pdf"] is False
     assert "pdf_blob" not in detail_body
     assert not any(key.startswith("auto_") for key in detail_body)
@@ -87,6 +89,44 @@ def test_papers_api_integration_happy_path_and_manual_revert(
     reverted_body = reverted.json()
     assert reverted_body["title"] == "Automatic title"
     assert reverted_body["manual_fields"] == []
+
+
+def test_papers_api_integration_returns_ordered_authors(
+    paper_id: str, neo4j_client: Neo4jClient, api_client: TestClient
+) -> None:
+    first_id = "author-first"
+    second_id = "author-second"
+    neo4j_client.execute_write(
+        "MATCH (p:Paper {id: $paper_id}) "
+        "CREATE (second:Author {id: $second_id, name: 'Grace Hopper', openalex_id: 'W2'}) "
+        "CREATE (first:Author {id: $first_id, name: 'Ada Lovelace', "
+        "orcid: '0000-0002-1825-0097'}) "
+        "CREATE (second)-[:AUTHORED {position: 1}]->(p) "
+        "CREATE (first)-[:AUTHORED {position: 0}]->(p)",
+        {"paper_id": paper_id, "first_id": first_id, "second_id": second_id},
+    )
+
+    expected_authors = [
+        {
+            "id": first_id,
+            "name": "Ada Lovelace",
+            "orcid": "0000-0002-1825-0097",
+            "openalex_id": None,
+        },
+        {
+            "id": second_id,
+            "name": "Grace Hopper",
+            "orcid": None,
+            "openalex_id": "W2",
+        },
+    ]
+    detail = api_client.get(f"/api/v1/papers/{paper_id}")
+    listed = api_client.get("/api/v1/papers")
+
+    assert detail.status_code == 200
+    assert detail.json()["authors"] == expected_authors
+    assert listed.status_code == 200
+    assert listed.json()["items"][0]["authors"] == expected_authors
 
 
 def test_papers_api_integration_404s(api_client: TestClient) -> None:
