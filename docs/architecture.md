@@ -11,6 +11,7 @@ This document is the entry point. Decisions with long-term consequences are reco
 ### First iteration
 
 - Ingest papers through the API: PDF upload, direct URL, DOI/arXiv/OpenAlex identifier (metadata plus an open-access PDF where available).
+- Ingest individual HTML web pages as mutable, URL-identified sources, and allow papers to cite web pages, including unfetched citation stubs (ADR 0026).
 - Parse PDFs into structured content: GROBID first, Mistral OCR as fallback, PyMuPDF for figures and page assets.
 - Knowledge graph in Neo4j: papers, authors, sections, chunks, figures, notes, categories, citation edges, ratings.
 - Multi-space embeddings (text and multimodal image) with hybrid retrieval: Neo4j full-text plus vector search fused with Reciprocal Rank Fusion, including finding figures with text queries.
@@ -114,7 +115,7 @@ flowchart LR
 
 - `Note.kind` ∈ `note | claim | annotation | summary`. Machine-extracted claims carry optional evidence (`evidence_quote`, `evidence_section_id`, resolved span) and structured claim fields (`claim_subject`, `claim_predicate`, `claim_value`) used to surface contradiction candidates; see ADR 0017 and ADR 0018.
 - Every note has exactly one `(:Note)-[:PART_OF]->(:Paper|:Section|:Figure|:Note)` parent edge and a `(:User)-[:WROTE]->(:Note)` edge. Reparenting is explicit; self-parent and hierarchy cycles are rejected. A note can only be deleted while it has no child notes (leaf-only delete policy) so user data is never orphaned. When re-ingest retires a note's section or figure anchor, the note moves to the paper and records `detached_from_type` (`section|figure`), `detached_from_id`, `detached_from_label` and `detached_from_snapshot`; subnotes stay attached to their parent note. Re-ingest never clears these properties; an explicit reparenting `PATCH` clears them.
-- `Section.kind` is derived from the parser (`abstract`, `introduction`, `methods`, `results`, `discussion`, `references`, `other`).
+- `Section.kind` is derived from the parser (`abstract`, `introduction`, `methods`, `results`, `discussion`, `references`, `other`). Sections and chunks belong to either a `Paper` or a `WebPage`; web sections keep their heading level and use `other`. Pages have no scholarly authors, figures or citation-list extraction in the first version (ADR 0026).
 - `emb_<space>` is a vector property per registered embedding space (see §5), and `embedding_meta` is the compact JSON map recording the producing model per space (`{space: "provider/model@version"}`). Notes are embedded in text spaces; figures in text and image spaces.
 - A chunk stores a clean passage, its token count and section-relative character spans `char_start`/`char_end` (zero-based, end-exclusive) into the section's normalized text (paragraph breaks `\n\n`, single spaces inside paragraphs). Chunks never cross a section boundary; consecutive chunks may overlap by the configured token overlap, so `Section` does not duplicate the text. Readers reconstruct a section once by ordering its chunks, skipping duplicated overlap via the spans and restoring normalized whitespace between non-overlapping spans.
 - `Paper.status` ∈ `stub | queued | fetching | parsing | embedding | ready | failed`.
@@ -150,9 +151,10 @@ Neo4j maintains both index types on write; no separate indexing service exists (
 All sources implement one adapter interface that resolves a request into a paper candidate (metadata plus a way to obtain the PDF). Adapters live in `backend/app/ingest/sources/` (ADR 0012).
 
 - **upload** — PDF sent to the API.
-- **url** — direct link to a PDF.
+- **url** — direct link to a PDF. A URL returning HTML is rejected here and belongs to the web page source.
 - **identifier** — DOI, arXiv or OpenAlex ID; metadata resolved via the corresponding APIs, PDF fetched when an open-access copy exists.
 - **zotero** — reserved, not implemented.
+- **web page** — one HTML page fetched by the worker. This is not a paper source: `WebPage` stores URL, fetch metadata, raw HTML and extracted sections/chunks. It does not crawl links, execute scripts or fetch cited URLs while parsing. References without a scholarly identifier but with a URL create unfetched `WebPage` stubs cited through `CITES`. Fetching a stub upgrades the same node. URL identity is exact and conservative; redirect/canonical duplicates are never merged automatically (ADR 0026).
 
 Intake (`POST /api/v1/papers/ingest`) persists just enough for a worker to resume: uploads are streamed and validated into the blob store during the request and linked through `Paper.pdf_blob`; direct URL requests store the URL in `Paper.external_ids.source_url`; identifier requests create or reuse the paper with its canonical identifier. Slow metadata lookup and PDF download run in worker-callable adapters (`OpenAlex` for DOI/OpenAlex records including open-access locations, `arXiv` API for arXiv records, direct URL and upload adapters) behind one source adapter interface. Downloads enforce http(s) scheme, content type, PDF signature, timeout and maximum size while streaming into the blob store. If an identifier resolves to no open-access PDF, the worker finalizes the paper as `ready` with metadata and no `pdf_blob` (no separate status; the API reports `has_pdf: false`). Papers with a PDF stay at `fetching` until the later parse/structure stages. Generic intake reports in its response whether it `created` a paper or `continued` an existing one through an exact identifier match.
 
@@ -215,7 +217,7 @@ The multimodal model may share a provider and API key with the text model; the s
 
 ### Search
 
-`GET /api/v1/search` with `q`, `mode` (`hybrid` default, `keyword`, `semantic`), `types` (`paper`, `note`, `figure`) and filters (category including descendants, year range, author, paper, section kind).
+`GET /api/v1/search` with `q`, `mode` (`hybrid` default, `keyword`, `semantic`), `types` (`paper`, `web_page`, `note`, `figure`) and filters (category including descendants, year range, author, paper, web page, section kind).
 
 1. Embed the query once per applicable space (for figures: the text space for captions/OCR and the multimodal space for image vectors).
 2. Run in parallel: full-text queries (Lucene) over the relevant indexes and vector queries (`offset + top_k` candidates per index as the retrieval depth, over-fetching by the configured factor where filters apply); filters are applied in the surrounding Cypher `MATCH`.
@@ -241,7 +243,7 @@ Figures are indexed twice: caption/OCR text in the text space, crop image in the
 
 ### Evaluation
 
-`backend/evals/` holds a growing set of queries with expected results (paper/section/figure/note identifiers, optional filters, optional graded relevance) and an opt-in runner that seeds a small versioned public-paper corpus, calls the real retrieval service and computes recall@k, MRR and nDCG@10 per mode (hybrid, keyword, semantic) and result type (paper, note, figure). Results record the embedding spaces/model/dimensions, chunk settings, RRF `k`, git revision and timestamp without secrets. Run it whenever chunking, indexes, fusion or an embedding model changes; compare against the committed baseline result. The set starts small and hand-curated and grows with real searches that failed. See [Retrieval evaluation](development/retrieval-evaluation.md) for the corpus, metrics, schema and commands.
+`backend/evals/` holds a growing set of queries with expected results (paper/section/figure/note identifiers, optional filters, optional graded relevance) and an opt-in runner that seeds a small versioned public-paper corpus, calls the real retrieval service and computes recall@k, MRR and nDCG@10 per mode (hybrid, keyword, semantic) and result type (paper, web_page, note, figure). Results record the embedding spaces/model/dimensions, chunk settings, RRF `k`, git revision and timestamp without secrets. Run it whenever chunking, indexes, fusion or an embedding model changes; compare against the committed baseline result. The set starts small and hand-curated and grows with real searches that failed. See [Retrieval evaluation](development/retrieval-evaluation.md) for the corpus, metrics, schema and commands.
 
 ## 6. API surface
 

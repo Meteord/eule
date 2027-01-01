@@ -15,6 +15,7 @@ from app.api.notes import router as notes_router
 from app.api.papers import router as papers_router
 from app.api.ratings import router as ratings_router
 from app.api.search import router as search_router
+from app.api.web_pages import router as web_pages_router
 from app.core.config import (
     DEFAULT_RETRIEVAL_OVERFETCH_FACTOR,
     DEFAULT_RETRIEVAL_RRF_K,
@@ -29,6 +30,7 @@ from app.graph.notes import NoteRepositoryProtocol, NotesRepository
 from app.graph.papers import PaperRepositoryProtocol, PapersRepository
 from app.graph.ratings import RatingRepositoryProtocol, RatingsRepository
 from app.graph.schema import apply_schema
+from app.graph.web_pages import WebPagesRepository
 from app.ingest.http import HttpClient
 from app.ingest.lookup import IdentifierLookupProvider
 from app.llm.service import LLMService
@@ -191,6 +193,7 @@ def create_app(
 
         app.state.neo4j = client
         app.state.papers_repository = papers_repository or PapersRepository(client)
+        app.state.web_pages_repository = WebPagesRepository(client)
         app.state.notes_repository = notes_repository or NotesRepository(client)
         app.state.categories_repository = categories_repository or CategoriesRepository(client)
         app.state.ratings_repository = ratings_repository or RatingsRepository(client)
@@ -232,6 +235,7 @@ def create_app(
     app.include_router(categories_router, prefix=API_V1_PREFIX)
     app.include_router(ratings_router, prefix=API_V1_PREFIX)
     app.include_router(search_router, prefix=API_V1_PREFIX)
+    app.include_router(web_pages_router, prefix=API_V1_PREFIX)
     return app
 
 

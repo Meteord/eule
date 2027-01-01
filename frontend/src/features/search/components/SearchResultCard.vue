@@ -15,6 +15,7 @@ const figureDialogId = ref<string | null>(null);
 
 const typeLabel = computed(() => {
     if (props.hit.type === "paper") return "Paper";
+    if (props.hit.type === "web_page") return "Web page";
     if (props.hit.type === "note") return "Note";
     return "Figure";
 });
@@ -62,6 +63,14 @@ function noteRoute(): RouteLocationRaw {
                             </router-link>
                             <span v-else class="text-subtitle-1 font-weight-medium">{{ hit.payload.paper.title || "Untitled paper" }}</span>
                         </template>
+                        <template v-else-if="hit.type === 'web_page'">
+                            <router-link
+                                :to="{ name: 'web-page-detail', params: { id: hit.id } }"
+                                class="text-subtitle-1 font-weight-medium text-decoration-none"
+                            >
+                                {{ hit.payload.web_page.title || hit.payload.web_page.url || "Untitled web page" }}
+                            </router-link>
+                        </template>
                         <template v-else-if="hit.type === 'note'">
                             <router-link :to="noteRoute()" class="text-subtitle-1 font-weight-medium text-decoration-none">
                                 {{ hit.payload.title || "Untitled note" }}
@@ -96,6 +105,13 @@ function noteRoute(): RouteLocationRaw {
                                 <v-chip size="x-small" variant="outlined">
                                     {{ hit.payload.section.title || hit.payload.section.kind || "Section" }}
                                 </v-chip>
+                            </span>
+                        </template>
+                        <template v-else-if="hit.type === 'web_page'">
+                            <span>Web page</span>
+                            <span v-if="hit.payload.web_page.url"> · {{ hit.payload.web_page.url }}</span>
+                            <span v-if="hit.payload.section" class="ml-2">
+                                <v-chip size="x-small" variant="outlined">{{ hit.payload.section.title || "Section" }}</v-chip>
                             </span>
                         </template>
                         <template v-else-if="hit.type === 'note'">

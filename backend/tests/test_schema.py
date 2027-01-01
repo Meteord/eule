@@ -56,6 +56,8 @@ def test_expected_schema_objects_match_adr() -> None:
     constraint_names = {spec.name for spec in SCHEMA_CONSTRAINTS}
     assert {
         "paper_id_unique",
+        "webpage_id_unique",
+        "webpage_url_unique",
         "author_id_unique",
         "section_id_unique",
         "chunk_id_unique",
@@ -71,6 +73,7 @@ def test_expected_schema_objects_match_adr() -> None:
 
     assert [(index.name, index.label, index.properties) for index in SCHEMA_FULLTEXT_INDEXES] == [
         ("ft_paper", "Paper", ("title", "abstract")),
+        ("ft_web_page", "WebPage", ("title", "description")),
         ("ft_chunk", "Chunk", ("text",)),
         ("ft_note", "Note", ("title", "body")),
         ("ft_figure", "Figure", ("caption", "ocr_text")),

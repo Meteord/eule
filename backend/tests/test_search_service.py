@@ -114,13 +114,14 @@ def test_hybrid_embeds_query_once_per_applicable_space_and_fuses_sources() -> No
         item = call.inputs[0]
         assert isinstance(item, TextInput)
         assert item.text == "find attention"
-    assert len(repository.calls) == 9
+    assert len(repository.calls) == 11
     fulltext_labels = {call.label for call in repository.calls if call.kind == "fulltext"}
-    assert fulltext_labels == {"Paper", "Chunk", "Note", "Figure"}
+    assert fulltext_labels == {"Paper", "Chunk", "WebChunk", "Note", "Figure"}
     vector_calls = [call for call in repository.calls if call.kind == "vector"]
     assert {(call.label, call.space) for call in vector_calls} == {
         ("Paper", "text"),
         ("Chunk", "text"),
+        ("WebChunk", "text"),
         ("Note", "text"),
         ("Figure", "text"),
         ("Figure", "image"),

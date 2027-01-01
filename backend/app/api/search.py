@@ -32,6 +32,12 @@ class SearchPaperContext(BaseModel):
     venue: str | None = None
 
 
+class SearchWebPageContext(BaseModel):
+    id: str
+    title: str | None = None
+    url: str | None = None
+
+
 class SearchSectionContext(BaseModel):
     id: str | None = None
     title: str | None = None
@@ -51,6 +57,12 @@ class SearchDebug(BaseModel):
 
 class SearchPaperPayload(BaseModel):
     paper: SearchPaperContext
+    section: SearchSectionContext | None = None
+    chunk_id: str | None = None
+
+
+class SearchWebPagePayload(BaseModel):
+    web_page: SearchWebPageContext
     section: SearchSectionContext | None = None
     chunk_id: str | None = None
 
@@ -79,6 +91,15 @@ class SearchPaperHit(BaseModel):
     debug: SearchDebug | None = None
 
 
+class SearchWebPageHit(BaseModel):
+    type: Literal["web_page"] = "web_page"
+    id: str
+    score: float
+    snippet: str | None = None
+    payload: SearchWebPagePayload
+    debug: SearchDebug | None = None
+
+
 class SearchNoteHit(BaseModel):
     type: Literal["note"] = "note"
     id: str
@@ -98,7 +119,7 @@ class SearchFigureHit(BaseModel):
 
 
 SearchHitResponse = Annotated[
-    SearchPaperHit | SearchNoteHit | SearchFigureHit,
+    SearchPaperHit | SearchWebPageHit | SearchNoteHit | SearchFigureHit,
     Field(discriminator="type"),
 ]
 
@@ -164,7 +185,9 @@ def _paper_context(hit: SearchHit) -> SearchPaperContext | None:
     )
 
 
-def _hit_response(hit: SearchHit) -> SearchPaperHit | SearchNoteHit | SearchFigureHit:
+def _hit_response(
+    hit: SearchHit,
+) -> SearchPaperHit | SearchWebPageHit | SearchNoteHit | SearchFigureHit:
     debug = None
     if hit.debug:
         debug = SearchDebug(
@@ -186,6 +209,31 @@ def _hit_response(hit: SearchHit) -> SearchPaperHit | SearchNoteHit | SearchFigu
             snippet=hit.snippet,
             payload=SearchPaperPayload(
                 paper=paper or SearchPaperContext(id=hit.id),
+                section=(
+                    SearchSectionContext(
+                        id=hit.section.id,
+                        title=hit.section.title,
+                        kind=hit.section.kind,
+                    )
+                    if hit.section is not None
+                    else None
+                ),
+                chunk_id=hit.chunk_id,
+            ),
+            debug=debug,
+        )
+    if hit.type == "web_page":
+        web_page = hit.web_page
+        return SearchWebPageHit(
+            id=hit.id,
+            score=hit.score,
+            snippet=hit.snippet,
+            payload=SearchWebPagePayload(
+                web_page=SearchWebPageContext(
+                    id=web_page.id if web_page is not None else hit.id,
+                    title=web_page.title if web_page is not None else None,
+                    url=web_page.url if web_page is not None else None,
+                ),
                 section=(
                     SearchSectionContext(
                         id=hit.section.id,
@@ -242,7 +290,7 @@ def search(
         Query(
             description=(
                 "Result types to include: a repeated parameter or comma-separated subset "
-                "of paper, note, figure (default: all)."
+                "of paper, web_page, note, figure (default: all)."
             )
         ),
     ] = None,
@@ -270,6 +318,7 @@ def search(
     year_to: Annotated[int | None, Query(ge=1, le=9999)] = None,
     author: Annotated[str | None, Query(min_length=1)] = None,
     paper_id: Annotated[str | None, Query(min_length=1)] = None,
+    web_page_id: Annotated[str | None, Query(min_length=1)] = None,
     section_kind: Annotated[SectionKind | None, Query()] = None,
     debug: Annotated[bool, Query()] = False,
 ) -> SearchResponse:
@@ -277,6 +326,7 @@ def search(
     cleaned_category = _clean_optional_text(category, "category")
     cleaned_author = _clean_optional_text(author, "author")
     cleaned_paper_id = _clean_optional_text(paper_id, "paper_id")
+    cleaned_web_page_id = _clean_optional_text(web_page_id, "web_page_id")
     if year_from is not None and year_to is not None and year_from > year_to:
         raise _validation_error("year_from", "must be less than or equal to year_to")
     effective_top_k = service.default_top_k if top_k is None else top_k
@@ -297,6 +347,7 @@ def search(
             year_to=year_to,
             author=cleaned_author,
             paper_id=cleaned_paper_id,
+            web_page_id=cleaned_web_page_id,
             section_kind=section_kind,
         ),
         debug=debug,

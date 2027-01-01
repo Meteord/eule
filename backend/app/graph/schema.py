@@ -93,7 +93,17 @@ class VectorIndexSpec:
         return f"DROP INDEX {self.name} IF EXISTS"
 
 
-_NODE_LABELS = ("Paper", "Author", "Section", "Chunk", "Figure", "Note", "Category", "User")
+_NODE_LABELS = (
+    "Paper",
+    "WebPage",
+    "Author",
+    "Section",
+    "Chunk",
+    "Figure",
+    "Note",
+    "Category",
+    "User",
+)
 _PAPER_IDENTIFIERS = ("doi", "arxiv_id", "openalex_id", "zotero_key")
 
 SCHEMA_CONSTRAINTS: tuple[ConstraintSpec, ...] = (
@@ -102,10 +112,12 @@ SCHEMA_CONSTRAINTS: tuple[ConstraintSpec, ...] = (
         ConstraintSpec(f"paper_{identifier}_unique", "Paper", identifier)
         for identifier in _PAPER_IDENTIFIERS
     ),
+    ConstraintSpec("webpage_url_unique", "WebPage", "url"),
 )
 
 SCHEMA_FULLTEXT_INDEXES: tuple[FulltextIndexSpec, ...] = (
     FulltextIndexSpec("ft_paper", "Paper", ("title", "abstract")),
+    FulltextIndexSpec("ft_web_page", "WebPage", ("title", "description")),
     FulltextIndexSpec("ft_chunk", "Chunk", ("text",)),
     FulltextIndexSpec("ft_note", "Note", ("title", "body")),
     FulltextIndexSpec("ft_figure", "Figure", ("caption", "ocr_text")),

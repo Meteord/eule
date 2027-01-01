@@ -31,9 +31,10 @@ from app.core.config import (
 )
 
 JobState = Literal["queued", "running", "retrying", "succeeded", "failed"]
-JobStage = Literal["resolve", "fetch", "parse", "structure", "embed", "finalize"]
+JobStage = Literal["resolve", "fetch", "extract", "parse", "structure", "embed", "finalize"]
 JobKind = Literal["ingestion", "embedding_backfill"]
 FailureKind = Literal["transient", "permanent"]
+JobTargetType = Literal["paper", "web_page"]
 
 JOB_STATES: tuple[JobState, ...] = (
     "queued",
@@ -47,6 +48,7 @@ TERMINAL_JOB_STATES: tuple[JobState, ...] = ("succeeded", "failed")
 JOB_STAGES: tuple[JobStage, ...] = (
     "resolve",
     "fetch",
+    "extract",
     "parse",
     "structure",
     "embed",
@@ -73,7 +75,8 @@ CREATE TABLE IF NOT EXISTS ingest_jobs (
     started_at TEXT,
     finished_at TEXT,
     next_attempt_at TEXT,
-    job_kind TEXT NOT NULL DEFAULT 'ingestion'
+    job_kind TEXT NOT NULL DEFAULT 'ingestion',
+    target_type TEXT NOT NULL DEFAULT 'paper'
 )
 """
 
@@ -96,8 +99,8 @@ _SELECT_ACTIVE_JOBS_SQL = (
 _INSERT_JOB_SQL = """
 INSERT INTO ingest_jobs (
     id, paper_id, stage, state, attempt_count, max_attempts, last_error,
-    created_at, updated_at, started_at, finished_at, next_attempt_at, job_kind
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    created_at, updated_at, started_at, finished_at, next_attempt_at, job_kind, target_type
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 
@@ -139,6 +142,7 @@ class JobRecord:
     finished_at: str | None
     next_attempt_at: str | None
     kind: JobKind = "ingestion"
+    target_type: JobTargetType = "paper"
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,6 +247,7 @@ def _record_from_row(row: sqlite3.Row) -> JobRecord:
         finished_at=row["finished_at"],
         next_attempt_at=row["next_attempt_at"],
         kind=kind,
+        target_type=cast(JobTargetType, row["target_type"] if "target_type" in keys else "paper"),
     )
 
 
@@ -321,6 +326,11 @@ class JobStore:
                         "ALTER TABLE ingest_jobs "
                         "ADD COLUMN job_kind TEXT NOT NULL DEFAULT 'ingestion'"
                     )
+                if "target_type" not in columns:
+                    connection.execute(
+                        "ALTER TABLE ingest_jobs "
+                        "ADD COLUMN target_type TEXT NOT NULL DEFAULT 'paper'"
+                    )
                 connection.execute(CREATE_ACTIVE_INDEX_SQL)
             except BaseException:
                 connection.execute("ROLLBACK")
@@ -361,6 +371,7 @@ class JobStore:
         max_attempts: int,
         now: datetime,
         job_kind: JobKind = "ingestion",
+        target_type: JobTargetType = "paper",
     ) -> tuple[JobRecord, bool]:
         now_iso = _iso(now)
         with self._write_transaction() as connection:
@@ -384,6 +395,7 @@ class JobStore:
                     None,
                     None,
                     job_kind,
+                    target_type,
                 ),
             )
             row = connection.execute(_SELECT_JOB_SQL, (job_id,)).fetchone()
@@ -600,6 +612,23 @@ class JobService:
             stage=normalized_stage,
             max_attempts=self._max_attempts,
             now=now,
+        )
+        if created:
+            self._scheduler.schedule(job.id, eta=None)
+        return JobEnqueueResult(job=job, created=created)
+
+    def enqueue_web_page(self, page_id: str, *, refresh: bool = False) -> JobEnqueueResult:
+        """Ensure one active fetch/extract job exists for a web page."""
+
+        del refresh  # The worker always re-fetches the stored URL.
+        normalized = validate_paper_id(page_id)
+        now = self._now()
+        job, created = self._store.create_or_get_active(
+            normalized,
+            stage="fetch",
+            max_attempts=self._max_attempts,
+            now=now,
+            target_type="web_page",
         )
         if created:
             self._scheduler.schedule(job.id, eta=None)

@@ -10,6 +10,7 @@ from app.graph.notes import NoteRepositoryProtocol
 from app.graph.papers import PaperRepositoryProtocol
 from app.graph.ratings import RatingRepositoryProtocol
 from app.graph.schema import LOCAL_USER_ID
+from app.graph.web_pages import WebPageRepositoryProtocol
 from app.ingest.http import HttpClient, UrllibHttpClient
 from app.ingest.lookup import IdentifierLookupProvider, OpenAlexLookupProvider
 from app.llm.service import LLMService
@@ -24,6 +25,10 @@ from app.workers.jobs import JobService
 
 def get_papers_repository(request: Request) -> PaperRepositoryProtocol:
     return cast(PaperRepositoryProtocol, request.app.state.papers_repository)
+
+
+def get_web_pages_repository(request: Request) -> WebPageRepositoryProtocol:
+    return cast(WebPageRepositoryProtocol, request.app.state.web_pages_repository)
 
 
 def get_content_repository(request: Request) -> ContentRepositoryProtocol:

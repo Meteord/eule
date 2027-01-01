@@ -24,9 +24,10 @@ from app.search.models import (
     SearchType,
     SectionContext,
     SourceDebugInfo,
+    WebPageContext,
 )
 
-_TYPE_ORDER: dict[SearchType, int] = {"paper": 0, "note": 1, "figure": 2}
+_TYPE_ORDER: dict[SearchType, int] = {"paper": 0, "web_page": 1, "note": 2, "figure": 3}
 _WHITESPACE_PATTERN = re.compile(r"\s+")
 
 
@@ -48,6 +49,10 @@ def _result_key(candidate: SearchCandidate) -> tuple[SearchType, str]:
         if not candidate.paper_id:
             raise ValueError("Chunk candidate is missing its paper_id")
         return ("paper", candidate.paper_id)
+    if candidate.kind == "web_chunk":
+        if not candidate.web_page_id:
+            raise ValueError("Web chunk candidate is missing its web_page_id")
+        return ("web_page", candidate.web_page_id)
     if candidate.kind == "paper":
         paper_id = candidate.paper_id or candidate.node_id
         return ("paper", paper_id)
@@ -177,6 +182,30 @@ def _build_hit(group: _Group, *, debug: bool) -> SearchHit:
             paper=_paper_context(contributions, paper_id=group.result_id),
             section=section,
             chunk_id=chunk_id,
+            debug=debug_entries,
+        )
+
+    if group.hit_type == "web_page":
+        chunk = _select_contribution(contributions, frozenset({"web_chunk"}))
+        if chunk is None:
+            raise ValueError("Web page search group has no chunk contribution")
+        candidate = chunk.candidate
+        return SearchHit(
+            type="web_page",
+            id=group.result_id,
+            score=group.score,
+            snippet=_snippet(candidate.text),
+            web_page=WebPageContext(
+                id=group.result_id,
+                title=candidate.web_page_title,
+                url=candidate.web_page_url,
+            ),
+            section=SectionContext(
+                id=candidate.section_id,
+                title=candidate.section_title,
+                kind=candidate.section_kind,
+            ),
+            chunk_id=candidate.chunk_id or candidate.node_id,
             debug=debug_entries,
         )
 

@@ -282,7 +282,7 @@ def test_run_evaluation_reports_metrics_per_mode_and_result_type() -> None:
     summary = result["summary"]
     assert set(summary) == {"hybrid", "keyword", "semantic"}
     for mode in summary:
-        assert set(summary[mode]["by_result_type"]) == {"paper", "note", "figure"}
+        assert set(summary[mode]["by_result_type"]) == {"paper", "web_page", "note", "figure"}
 
     assert summary["hybrid"]["overall"] == {
         "queries": 5,

@@ -20,6 +20,7 @@ from app.graph.structure import (
     FigureInput,
     PaperStructure,
     SectionInput,
+    WebCitationInput,
     normalize_paper_structure,
 )
 from app.ingest.parsing.models import SECTION_KINDS, ParsedDocument, SectionKind
@@ -114,6 +115,7 @@ def map_parsed_document(
     *,
     chunking: ChunkingConfig | None = None,
     citations: Sequence[CitationInput] = (),
+    web_citations: Sequence[WebCitationInput] = (),
 ) -> PaperStructure:
     """Map a parsed document to a validated, normalized paper structure."""
 
@@ -126,6 +128,7 @@ def map_parsed_document(
             sections=_map_sections(document, chunking_config),
             figures=_map_figures(document),
             citations=tuple(citations),
+            web_citations=tuple(web_citations),
         )
     )
 
@@ -144,7 +147,16 @@ def build_paper_structure(
         if citation_resolver is not None
         else ()
     )
-    return map_parsed_document(document, chunking=chunking, citations=tuple(citations))
+    web_resolver = getattr(citation_resolver, "resolve_web_citations", None)
+    web_citations: Sequence[WebCitationInput] = (
+        web_resolver(paper_id, document) if callable(web_resolver) else ()
+    )
+    return map_parsed_document(
+        document,
+        chunking=chunking,
+        citations=tuple(citations),
+        web_citations=tuple(web_citations),
+    )
 
 
 def write_parsed_document_structure(

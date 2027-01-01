@@ -128,6 +128,8 @@ class SearchService:
         if "paper" in types:
             specs.append(("keyword:paper", "Paper"))
             specs.append(("keyword:chunk", "Chunk"))
+        if "web_page" in types:
+            specs.append(("keyword:web_chunk", "WebChunk"))
         if "note" in types:
             specs.append(("keyword:note", "Note"))
         if "figure" in types:
@@ -145,6 +147,9 @@ class SearchService:
             for space in text_spaces:
                 specs.append((f"semantic:paper:{space.name}", space, "Paper"))
                 specs.append((f"semantic:chunk:{space.name}", space, "Chunk"))
+        if "web_page" in types:
+            for space in text_spaces:
+                specs.append((f"semantic:web_chunk:{space.name}", space, "WebChunk"))
         if "note" in types:
             for space in text_spaces:
                 specs.append((f"semantic:note:{space.name}", space, "Note"))

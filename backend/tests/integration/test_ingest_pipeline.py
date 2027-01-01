@@ -205,7 +205,7 @@ def test_ingestion_pipeline_reaches_ready_and_reingest_preserves_user_data(
         row["id"]
         for row in _rows(
             neo4j_client,
-            "MATCH (p:Paper {status: 'stub'}) RETURN p.id AS id",
+            "MATCH (w:WebPage {status: 'stub'}) RETURN w.id AS id",
         )
     }
     assert len(first_stub_ids) == 1
@@ -272,7 +272,7 @@ def test_ingestion_pipeline_reaches_ready_and_reingest_preserves_user_data(
         "ORDER BY t.id",
         {"id": paper.id},
     )
-    assert len(edges_before) == 3
+    assert len(edges_before) == 2
     blob_files_before = sorted(
         path.relative_to(tmp_path / "blobs")
         for path in (tmp_path / "blobs").rglob("*")
@@ -331,7 +331,7 @@ def test_ingestion_pipeline_reaches_ready_and_reingest_preserves_user_data(
         row["id"]
         for row in _rows(
             neo4j_client,
-            "MATCH (p:Paper {status: 'stub'}) RETURN p.id AS id",
+            "MATCH (w:WebPage {status: 'stub'}) RETURN w.id AS id",
         )
     }
     assert stub_ids_after == first_stub_ids
@@ -354,7 +354,13 @@ def test_ingestion_pipeline_reaches_ready_and_reingest_preserves_user_data(
         "source": "manual",
         "context": "extra manual",
     }
-    assert sum(1 for row in edges_after if row["source"] == "parsed") == 1
+    assert sum(1 for row in edges_after if row["source"] == "parsed") == 0
+    web_edges = _rows(
+        neo4j_client,
+        "MATCH (p:Paper {id: $id})-[r:CITES]->(w:WebPage) RETURN w.url AS url, r.source AS source",
+        {"id": paper.id},
+    )
+    assert web_edges == [{"url": "https://example.org/books/documents", "source": "parsed"}]
     author_count = _rows(
         neo4j_client,
         "MATCH (:Author)-[:AUTHORED]->(:Paper {id: $id}) RETURN count(*) AS count",

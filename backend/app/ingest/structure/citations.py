@@ -24,8 +24,9 @@ from app.graph.papers import (
     normalize_doi,
     normalize_openalex_id,
 )
-from app.graph.structure import CitationInput
+from app.graph.structure import CitationInput, WebCitationInput, WebPageCitationStub
 from app.ingest.parsing.models import ParsedDocument, ParsedReference
+from app.web.urls import normalize_web_url
 
 _DOI_IN_TEXT = re.compile(r"10\.\d{4,9}/[^\s\"'<>]+", re.IGNORECASE)
 _ARXIV_ID_FRAGMENT = r"(?:\d{4}\.\d{4,5}|[a-z]+(?:-[a-z]+)?(?:\.[a-z]{2})?/\d{7})"
@@ -34,6 +35,7 @@ _ARXIV_IN_TEXT = re.compile(
     r"(" + _ARXIV_ID_FRAGMENT + r")(?:v\d+)?(?:\.pdf)?",
     re.IGNORECASE,
 )
+_URL_IN_TEXT = re.compile(r"https?://[^\s<>\"]+", re.IGNORECASE)
 _OPENALEX_IN_TEXT = re.compile(
     r"(?:https?://(?:api\.)?openalex\.org/|openalex:\s*)(W\d+)",
     re.IGNORECASE,
@@ -98,6 +100,25 @@ def extract_reference_identifiers(
             if openalex_match is not None:
                 openalex_id = normalize_openalex_id(openalex_match.group(1))
     return doi, arxiv_id, openalex_id
+
+
+def reference_web_url(reference: ParsedReference) -> str | None:
+    """Return a normalized page URL only when no scholarly identifier is present."""
+
+    doi, arxiv_id, openalex_id = extract_reference_identifiers(reference)
+    if any((doi, arxiv_id, openalex_id)):
+        return None
+    candidate = _collapse(reference.url)
+    if candidate is None:
+        raw = _collapse(reference.raw)
+        match = _URL_IN_TEXT.search(raw) if raw is not None else None
+        candidate = match.group(0).rstrip(".,;:!?\"'<>]}") if match is not None else None
+    if candidate is None:
+        return None
+    try:
+        return normalize_web_url(candidate)
+    except ValueError:
+        return None
 
 
 def _reference_key(
@@ -250,6 +271,8 @@ class ReferenceCitationResolver:
         planned: list[tuple[PaperStubInput, str | None]] = []
         index_by_key: dict[str, int] = {}
         for reference in sorted(document.references, key=lambda item: item.order):
+            if reference_web_url(reference) is not None:
+                continue
             stub = build_reference_stub(reference)
             if stub is None:
                 continue
@@ -298,3 +321,48 @@ class ReferenceCitationResolver:
                 stub=citation_stub,
             )
         return tuple(citations.values())
+
+    def resolve_web_citations(
+        self,
+        paper_id: str,
+        document: ParsedDocument,
+    ) -> tuple[WebCitationInput, ...]:
+        """Resolve URL-only references to web page stubs without network access.
+
+        Existing pages are matched by exact normalized URL inside the structure
+        transaction. The generated page id is used only when no page exists yet,
+        so re-ingesting the citing paper upgrades the same stub later.
+        """
+
+        if not isinstance(paper_id, str) or not paper_id.strip():
+            raise ValueError("paper_id must not be blank")
+        if not isinstance(document, ParsedDocument):
+            raise TypeError("document must be a ParsedDocument")
+        planned: dict[str, WebCitationInput] = {}
+        for reference in sorted(document.references, key=lambda item: item.order):
+            url = reference_web_url(reference)
+            if url is None:
+                continue
+            context = _collapse(reference.raw)
+            title = _collapse(reference.title)
+            site_name = _collapse(reference.venue)
+            author = _collapse(reference.authors[0]) if reference.authors else None
+            current = planned.get(url)
+            if current is None:
+                planned[url] = WebCitationInput(
+                    page_id=str(uuid.uuid4()),
+                    url=url,
+                    context=context,
+                    stub=WebPageCitationStub(
+                        url=url, title=title, site_name=site_name, author=author
+                    ),
+                )
+                continue
+            if current.context is None and context is not None:
+                planned[url] = WebCitationInput(
+                    page_id=current.page_id,
+                    url=url,
+                    context=context,
+                    stub=current.stub,
+                )
+        return tuple(planned.values())

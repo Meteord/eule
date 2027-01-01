@@ -208,6 +208,32 @@ class Neo4jVectorStore:
             for row in rows
         )
 
+    def web_page_chunk_targets(
+        self, space: EmbeddingSpaceSpec, *, page_id: str | None = None
+    ) -> tuple[ChunkVectorTarget, ...]:
+        prop = _validated_property(space)
+        query = f"""
+        MATCH (w:WebPage)-[:HAS_SECTION]->(s:Section)-[:HAS_CHUNK]->(c:Chunk)
+        WHERE $page_id IS NULL OR w.id = $page_id
+        RETURN c.id AS id, c.text AS text, s.title AS section_title,
+               w.title AS paper_title,
+               c.{prop} IS NOT NULL AS has_vector,
+               c.embedding_meta AS embedding_meta
+        ORDER BY w.id, s.order, c.order, c.id
+        """
+        rows = self._client.query(query, {"page_id": page_id})
+        return tuple(
+            ChunkVectorTarget(
+                chunk_id=str(row["id"]),
+                text=str(row.get("text") or ""),
+                section_title=_optional_text(row.get("section_title")),
+                paper_title=_optional_text(row.get("paper_title")),
+                has_vector=_has_vector_value(row.get("has_vector")),
+                embedding_meta=decode_embedding_meta(row.get("embedding_meta")),
+            )
+            for row in rows
+        )
+
     def note_targets(
         self, space: EmbeddingSpaceSpec, *, note_id: str | None = None
     ) -> tuple[NoteVectorTarget, ...]:
