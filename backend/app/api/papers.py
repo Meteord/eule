@@ -3,7 +3,7 @@
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.api.dependencies import (
     get_categories_repository,
@@ -46,7 +46,7 @@ class PaperResponse(BaseModel):
     external_ids: dict[str, Any] = Field(default_factory=dict)
     status: PaperStatus
     source: str | None = None
-    pdf_blob: str | None = None
+    has_pdf: bool = False
     ingest_error: str | None = None
     created_at: str
     updated_at: str
@@ -91,6 +91,15 @@ class PaperUpdateRequest(BaseModel):
     year: int | None = Field(default=None, ge=1, le=9999)
     abstract: str | None = Field(default=None, min_length=1)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_unsupported_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            supported = {"title", "venue", "year", "abstract"}
+            if any(key not in supported for key in data):
+                raise ValueError("Only title, venue, year and abstract can be updated")
+        return data
+
     @field_validator("title", "venue", "abstract")
     @classmethod
     def _reject_blank(cls, value: str | None) -> str | None:
@@ -119,7 +128,7 @@ def _paper_response(
         external_ids=record.external_ids,
         status=record.status,
         source=record.source,
-        pdf_blob=record.pdf_blob,
+        has_pdf=bool(record.pdf_blob),
         ingest_error=record.ingest_error,
         created_at=record.created_at,
         updated_at=record.updated_at,

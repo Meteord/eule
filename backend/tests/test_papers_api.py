@@ -146,6 +146,69 @@ def test_get_paper_returns_metadata_and_manual_fields(paper: PaperRecord) -> Non
     assert not any(key.startswith("auto_") for key in body)
 
 
+def test_paper_responses_expose_has_pdf_and_never_the_blob_key() -> None:
+    pdf_key = "a" * 64
+    with_pdf = make_paper_record(
+        paper_id="p1",
+        title="With PDF",
+        status="ready",
+        pdf_blob=pdf_key,
+    )
+    without_pdf = make_paper_record(
+        paper_id="p2",
+        title="Without PDF",
+        status="ready",
+        pdf_blob=None,
+    )
+    repository = FakePapersRepository([with_pdf, without_pdf])
+
+    with _client(repository) as client:
+        listed = client.get("/api/v1/papers")
+        detail_with_pdf = client.get("/api/v1/papers/p1")
+        detail_without_pdf = client.get("/api/v1/papers/p2")
+        patched = client.patch("/api/v1/papers/p1", json={"title": "Updated title"})
+
+    for response in (listed, detail_with_pdf, detail_without_pdf, patched):
+        assert response.status_code == 200
+        assert "pdf_blob" not in response.text
+        assert pdf_key not in response.text
+
+    items = {item["id"]: item for item in listed.json()["items"]}
+    assert items["p1"]["has_pdf"] is True
+    assert items["p2"]["has_pdf"] is False
+    assert detail_with_pdf.json()["has_pdf"] is True
+    assert detail_without_pdf.json()["has_pdf"] is False
+    assert patched.json()["has_pdf"] is True
+
+
+def test_patch_pdf_blob_or_secret_payload_does_not_echo_key(paper: PaperRecord) -> None:
+    pdf_key = "b" * 64
+    repository = FakePapersRepository([paper])
+    paper_id = "11111111-1111-1111-1111-111111111111"
+
+    with _client(repository) as client:
+        extra_field = client.patch(f"/api/v1/papers/{paper_id}", json={"pdf_blob": pdf_key})
+        invalid_value = client.patch(f"/api/v1/papers/{paper_id}", json={"year": pdf_key})
+
+    for response in (extra_field, invalid_value):
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "validation_error"
+        assert "pdf_blob" not in response.text
+        assert pdf_key not in response.text
+        assert "input" not in response.text
+    assert repository.update_calls == []
+
+
+def test_openapi_paper_schema_has_has_pdf_not_pdf_blob() -> None:
+    with _client(FakePapersRepository()) as client:
+        schema = client.get("/openapi.json").json()
+
+    paper_schema = schema["components"]["schemas"]["PaperResponse"]
+    assert "has_pdf" in paper_schema["properties"]
+    assert "pdf_blob" not in paper_schema["properties"]
+    assert "pdf_blob" not in str(schema)
+
+
 def test_get_missing_paper_returns_404_envelope() -> None:
     repository = FakePapersRepository()
 

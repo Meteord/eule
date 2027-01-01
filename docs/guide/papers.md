@@ -29,7 +29,7 @@ A paper's `status` reflects the furthest ingestion stage reached:
 
 `stub` → `queued` → `fetching` → `parsing` → `embedding` → `ready`
 
-The parse and structure stages both run while the paper is `parsing`; the operational job record exposes the finer stage names (`parse`, `structure`). Metadata-only identifier papers (no PDF) skip parse and structure and go straight to `ready` with no `pdf_blob`.
+The parse and structure stages both run while the paper is `parsing`; the operational job record exposes the finer stage names (`parse`, `structure`). Metadata-only identifier papers (no PDF) skip parse and structure and go straight to `ready` with no stored PDF (`has_pdf` is `false` in the API).
 
 Permanent failures set `status = 'failed'` and store the reason in `ingest_error`. A terminal embedding failure after successful structure or metadata-only resolution keeps the paper `ready` and records the specific error on the job; the missing vectors are repaired by the embedding backfill job. A failed or partial paper can be retried with `POST /api/v1/papers/{id}/reingest`, which reuses an active job if present or queues a fresh run; re-ingest preserves notes, categories, ratings, manual citations and manual metadata.
 
@@ -49,7 +49,7 @@ The read-side content API serves everything needed to render a paper:
 - `GET /api/v1/papers/{id}/pdf` streams the stored PDF with a strong content-hash `ETag`, `If-None-Match` caching, `HEAD` metadata requests and single byte-range requests (with `If-Range` validation).
 - `GET /api/v1/papers/{id}/references` and `GET /api/v1/papers/{id}/citations` list outgoing and incoming citations with `parsed` or `manual` provenance and `limit`/`offset` pagination.
 
-Streamed blobs never expose storage keys, blob directories or filesystem paths in responses. Missing papers, sections, figures and blobs return the standard `404` error envelope.
+Paper metadata and streamed blob responses never expose storage keys, blob directories or filesystem paths; paper responses report PDF availability as `has_pdf` instead of an internal blob key. Missing papers, sections, figures and blobs return the standard `404` error envelope.
 
 ## Citations and related papers
 
@@ -59,8 +59,8 @@ Given a paper, `GET /api/v1/papers/{id}/related` suggests related papers and not
 
 ## Reading and editing metadata
 
-`GET /api/v1/papers` returns a paginated list envelope (`items`, `limit`, `offset`, `total`, default limit 20, max 100) and supports `status`, `year` and `category` filters. The `category` filter takes a category UUID and includes all descendant categories in the taxonomy tree. `GET /api/v1/papers/{id}` returns the paper's effective metadata fields, identifiers, status, `manual_fields`, `category_ids` and your `rating` (or `null`). List items include `category_ids` and `rating` as well. The internal `auto_*` shadow values are not returned.
+`GET /api/v1/papers` returns a paginated list envelope (`items`, `limit`, `offset`, `total`, default limit 20, max 100) and supports `status`, `year` and `category` filters. The `category` filter takes a category UUID and includes all descendant categories in the taxonomy tree. `GET /api/v1/papers/{id}` returns the paper's effective metadata fields, identifiers, status, `has_pdf`, `manual_fields`, `category_ids` and your `rating` (or `null`). List items include `has_pdf`, `category_ids` and `rating` as well. The internal `auto_*` shadow values and the internal `pdf_blob` storage key are not returned.
 
-`PATCH /api/v1/papers/{id}` lets you correct `title`, `venue`, `year` and `abstract` by hand. Omitted fields stay unchanged; a non-null value becomes the effective value and is added to `manual_fields`; an explicit `null` removes the field from `manual_fields` and immediately restores the last automatic value (or removes the property when no automatic value exists). Values must be non-empty (send `null` to revert). Only those four fields are editable, and `manual_fields` accepts no other names.
+`PATCH /api/v1/papers/{id}` lets you correct `title`, `venue`, `year` and `abstract` by hand. Omitted fields stay unchanged; a non-null value becomes the effective value and is added to `manual_fields`; an explicit `null` removes the field from `manual_fields` and immediately restores the last automatic value (or removes the property when no automatic value exists). Values must be non-empty (send `null` to revert). Only those four fields are editable, and `manual_fields` accepts no other names; unsupported fields such as `pdf_blob` are rejected with a validation error that does not echo the submitted value.
 
 Manual fields are not overwritten by ingestion or re-ingestion. Manual citations are marked separately from parsed ones and are preserved when references are re-parsed. Derived content (authors, sections, chunks, figures and parsed citation edges) is replaced atomically by the structure writer; validation failures or errors roll back the whole write. Shared authors still connected to other papers (or carrying other relationships) are kept. See [ADR 0004](../adr/0004-graph-data-model.md) and [ADR 0016](../adr/0016-reingest-preservation-and-stub-merge.md).

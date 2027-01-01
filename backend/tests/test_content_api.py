@@ -756,6 +756,7 @@ def test_corrupt_pdf_returns_500_envelope_without_paths(tmp_path: Path) -> None:
     assert response.json()["error"]["code"] == "blob_corrupt"
     assert response.json()["error"]["details"] == {"paper_id": PDF_ID}
     assert str(tmp_path) not in response.text
+    assert key not in response.text
 
 
 def test_head_pdf_returns_headers_closes_handle_and_does_not_stream(tmp_path: Path) -> None:
