@@ -5,10 +5,12 @@ from typing import cast
 from fastapi import Request
 
 from app.graph.categories import CategoryRepositoryProtocol
+from app.graph.content import ContentRepositoryProtocol
 from app.graph.notes import NoteRepositoryProtocol
 from app.graph.papers import PaperRepositoryProtocol
 from app.graph.ratings import RatingRepositoryProtocol
 from app.graph.schema import LOCAL_USER_ID
+from app.llm.service import LLMService
 from app.search.service import EmbeddingService
 from app.storage.blobs import BlobStore
 from app.workers.jobs import JobService
@@ -16,6 +18,10 @@ from app.workers.jobs import JobService
 
 def get_papers_repository(request: Request) -> PaperRepositoryProtocol:
     return cast(PaperRepositoryProtocol, request.app.state.papers_repository)
+
+
+def get_content_repository(request: Request) -> ContentRepositoryProtocol:
+    return cast(ContentRepositoryProtocol, request.app.state.content_repository)
 
 
 def get_notes_repository(request: Request) -> NoteRepositoryProtocol:
@@ -48,6 +54,13 @@ def get_embedding_service(request: Request) -> EmbeddingService:
     if service is None:
         raise RuntimeError("Embedding service is not configured")
     return cast(EmbeddingService, service)
+
+
+def get_llm_service(request: Request) -> LLMService:
+    service = getattr(request.app.state, "llm_service", None)
+    if service is None:
+        raise RuntimeError("LLM service is not configured")
+    return cast(LLMService, service)
 
 
 def get_job_service(request: Request) -> JobService:

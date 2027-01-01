@@ -25,6 +25,15 @@ from app.graph.notes import (
 )
 from app.graph.papers import PaperConflictError
 from app.graph.ratings import RatingTargetNotFoundError, RatingValidationError
+from app.llm.errors import (
+    LLMCapabilityError,
+    LLMConfigurationError,
+    LLMError,
+    LLMResponseError,
+    LLMTimeoutError,
+    LLMUpstreamError,
+    LLMUsageLimitError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +103,34 @@ def _http_error_code(status_code: int) -> str:
 
 
 def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(LLMConfigurationError)
+    async def _handle_llm_configuration(_: Request, exc: LLMConfigurationError) -> JSONResponse:
+        return error_response(503, "llm_not_configured", str(exc))
+
+    @app.exception_handler(LLMCapabilityError)
+    async def _handle_llm_capability(_: Request, exc: LLMCapabilityError) -> JSONResponse:
+        return error_response(503, "llm_capability_unsupported", str(exc))
+
+    @app.exception_handler(LLMTimeoutError)
+    async def _handle_llm_timeout(_: Request, exc: LLMTimeoutError) -> JSONResponse:
+        return error_response(502, "upstream_error", "LLM request timed out.")
+
+    @app.exception_handler(LLMUsageLimitError)
+    async def _handle_llm_usage_limit(_: Request, exc: LLMUsageLimitError) -> JSONResponse:
+        return error_response(502, "upstream_error", "LLM usage limit exceeded.")
+
+    @app.exception_handler(LLMResponseError)
+    async def _handle_llm_response(_: Request, exc: LLMResponseError) -> JSONResponse:
+        return error_response(502, "upstream_error", "LLM provider returned an invalid response.")
+
+    @app.exception_handler(LLMUpstreamError)
+    async def _handle_llm_upstream(_: Request, exc: LLMUpstreamError) -> JSONResponse:
+        return error_response(502, "upstream_error", "LLM request failed.")
+
+    @app.exception_handler(LLMError)
+    async def _handle_llm_error(_: Request, exc: LLMError) -> JSONResponse:
+        return error_response(502, "upstream_error", "LLM request failed.")
+
     @app.exception_handler(ApiError)
     async def _handle_api_error(_: Request, exc: ApiError) -> JSONResponse:
         return error_response(exc.status_code, exc.code, exc.message, exc.details, exc.headers)

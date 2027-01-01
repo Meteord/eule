@@ -21,7 +21,7 @@ This document is the entry point. Decisions with long-term consequences are reco
 
 - Authentication, user management, roles, TLS.
 - Zotero integration (source adapter interface only, ADR 0012).
-- LLM features: summaries, claim extraction, RAG answer synthesis, reranking.
+- LLM features beyond the decided design: paper/section summaries and reranking. The LLM provider boundary, graph-aware retrieval and agentic Graph RAG are designed in ADR 0020–0022 and land after the retrieval baseline; evidence-gated claims and contradictions are ADR 0017–0018.
 - Containerized API/worker deployment and cloud hosting.
 - Graph visualization in the UI.
 - Reference-list extraction on the Mistral OCR fallback path.
@@ -40,6 +40,7 @@ flowchart LR
     grobid["GROBID"]
     mistral["Mistral OCR API"]
     embed["Embedding provider API"]
+    llm["LLM provider API"]
 
     browser --> web
     web -->|"/api proxy"| api
@@ -47,6 +48,7 @@ flowchart LR
     api --> blobs
     api -->|"enqueue"| queue
     api -->|"embed queries and notes"| embed
+    api -->|"ask: tool-calling loop"| llm
     worker -->|"dequeue"| queue
     worker --> neo4j
     worker --> blobs
@@ -55,19 +57,20 @@ flowchart LR
     worker --> embed
 ```
 
-| Component          | Location                                      | Responsibility                                                                                                                                                                                        |
-| ------------------ | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api`              | `backend/app/api/`                            | REST API. Reads and writes Neo4j, enqueues ingestion jobs, embeds queries and notes.                                                                                                                  |
-| `worker`           | `backend/app/workers/`, `backend/app/ingest/` | Runs ingestion and embedding jobs: resolve, fetch, parse, structure, embed. Same code base as the API, separate process.                                                                              |
-| `storage`          | `backend/app/storage/`                        | `BlobStore` interface, filesystem and S3 implementations: SHA-256 content keys, streaming I/O with a bounded spool, typed missing/corrupt errors. Filesystem paths and S3 coordinates stay internal.  |
-| `web`              | `frontend/`                                   | Vue 3 SPA (Vuetify 3), served by the Vite dev server in development.                                                                                                                                  |
-| `neo4j`            | `infra/compose.yaml`                          | The only knowledge store, including full-text and vector indexes.                                                                                                                                     |
-| `rustfs`           | `infra/compose.yaml`                          | Local S3-compatible object store (Apache-2.0) for blobs on the `rustfs_data` named volume; `rustfs-init` creates the configured bucket.                                                               |
-| `sqlite`           | file on a local path (config)                 | Huey queue and operational ingestion job records (stage, state, attempts, timestamps, last error). Not a system of record.                                                                            |
-| `blobs`            | RustFS/S3 endpoint or local path (config)     | PDFs and extracted figure images, content-addressed by SHA-256 (ADR 0019).                                                                                                                            |
-| `grobid`           | `infra/compose.yaml`                          | Scholarly PDF → TEI XML: header, sections, references, figure captions.                                                                                                                               |
-| Mistral OCR        | external API                                  | Fallback text extraction for scanned or hard PDFs.                                                                                                                                                    |
-| Embedding provider | external API                                  | Embeddings for all registered spaces through the registry/provider boundary; provider chosen in configuration (`openai_compatible` HTTP adapter is text-only; image-capable providers are pluggable). |
+| Component          | Location                                      | Responsibility                                                                                                                                                                                               |
+| ------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `api`              | `backend/app/api/`                            | REST API. Reads and writes Neo4j, enqueues ingestion jobs, embeds queries and notes.                                                                                                                         |
+| `worker`           | `backend/app/workers/`, `backend/app/ingest/` | Runs ingestion and embedding jobs: resolve, fetch, parse, structure, embed. Same code base as the API, separate process.                                                                                     |
+| `storage`          | `backend/app/storage/`                        | `BlobStore` interface, filesystem and S3 implementations: SHA-256 content keys, streaming I/O with a bounded spool, typed missing/corrupt errors. Filesystem paths and S3 coordinates stay internal.         |
+| `web`              | `frontend/`                                   | Vue 3 SPA (Vuetify 3), served by the Vite dev server in development.                                                                                                                                         |
+| `neo4j`            | `infra/compose.yaml`                          | The only knowledge store, including full-text and vector indexes.                                                                                                                                            |
+| `rustfs`           | `infra/compose.yaml`                          | Local S3-compatible object store (Apache-2.0) for blobs on the `rustfs_data` named volume; `rustfs-init` creates the configured bucket.                                                                      |
+| `sqlite`           | file on a local path (config)                 | Huey queue and operational ingestion job records (stage, state, attempts, timestamps, last error). Not a system of record.                                                                                   |
+| `blobs`            | RustFS/S3 endpoint or local path (config)     | PDFs and extracted figure images, content-addressed by SHA-256 (ADR 0019).                                                                                                                                   |
+| `grobid`           | `infra/compose.yaml`                          | Scholarly PDF → TEI XML: header, sections, references, figure captions.                                                                                                                                      |
+| Mistral OCR        | external API                                  | Fallback text extraction for scanned or hard PDFs.                                                                                                                                                           |
+| Embedding provider | external API                                  | Embeddings for all registered spaces through the registry/provider boundary; provider chosen in configuration (`openai_compatible` HTTP adapter is text-only; image-capable providers are pluggable).        |
+| `llm`              | external API (config)                         | API-based chat/tool-calling models behind the provider boundary in `app/llm/` (ADR 0021), implemented with PydanticAI (ADR 0023): queries, tool calls, usage. Used by `/ask`; ingestion-time LLM jobs later. |
 
 Local development ports: SPA `5173` (proxies `/api` to `8000`), API `8000`, Neo4j `7687` (bolt) / `7474` (browser), GROBID `8070`, RustFS S3 API `9000` / console `9001`. Container ports are bound to `127.0.0.1` only; the API is unauthenticated and must stay local (ADR 0006, ADR 0014).
 
@@ -218,7 +221,13 @@ The multimodal model may share a provider and API key with the text model; the s
 
 Related papers and notes (shared citations, shared categories, paper-vector similarity) are served by a separate `/papers/{id}/related` endpoint, so graph expansion never distorts search ranking.
 
-A reranker, query expansion or RAG answer layer can be inserted after fusion later without changing the index layout.
+### Graph-aware retrieval
+
+Search finds anchors; the knowledge graph is walked from there (ADR 0020). Anchor nodes come from hybrid hits plus mentions of a paper title, DOI/arXiv/OpenAlex identifier, author or category that resolve directly to graph nodes. From anchors, deterministic weighted expansion follows the curated graph — citations forward and backward, authorship, sections and figures, note parents, typed note links, note citations, category membership and structured claim subject/predicate — within a hop and node budget, returning ranked nodes with the score, path and reason. Derived relations (co-citation, bibliographic coupling, shared author/category, shared claim subject, vector kNN) are computed on read and never stored. The walk operates on papers, sections, notes, figures, categories and authors; chunks remain the evidence unit. `GET /api/v1/papers/{id}/related` is the first HTTP surface. `GET /api/v1/search` stays deterministic; graph expansion enters it only behind an evaluated `expand=graph` option. No second LLM-extracted knowledge graph and no GDS/GNN dependency at this library size.
+
+### Agentic Graph RAG
+
+`POST /api/v1/ask` is a separate, single-turn research assistant over the curated graph (ADR 0022). It starts from deterministic anchors and drives read-only, schema-validated tools — `search`, `walk`/`neighbors`, `outline`, `read_section`, `notes_for`, figures, and later claim/conflict lookup — in a bounded loop: collect evidence in a ledger, check whether it suffices, refine with another query or walk, or stop. Rounds, tool calls, context tokens and wall-clock time are capped; on a cap it returns the best-supported partial answer and the gaps. Answers are generated only from the evidence ledger, every statement is cited, and the ADR 0017 retrieval support check marks each cited claim `supported`/`not_supported`. The response carries the evidence and a trace (anchors, tool calls, paths, usage, stop reason). The loop uses the API-based LLM provider boundary (ADR 0021), implemented with PydanticAI behind a thin app wrapper (ADR 0023), and never writes to the graph; answers are not stored as notes automatically. Multi-turn conversations and streaming are additive later changes; query expansion, reranking and a Personalized PageRank walk variant remain evaluated options.
 
 ### Finding figures with text
 
@@ -241,10 +250,16 @@ Conventions in ADR 0015. Base path `/api/v1`, JSON, OpenAPI generated by FastAPI
     - `GET /api/v1/papers/{id}` — metadata, abstract, identifiers, status, effective metadata fields, `manual_fields`, `category_ids` and the acting user's `rating` (`null` when unrated); 404 envelope if missing. Section outline, figures, references/citations and note count come with their endpoints.
     - `PATCH /api/v1/papers/{id}` — manual metadata corrections for `title`, `venue`, `year`, `abstract`. Omitted fields are unchanged; a non-null value sets the effective field and adds the field to `manual_fields`; an explicit `null` removes it from `manual_fields` and restores the automatic value (or removes the property when none exists). Responses include the effective fields, `manual_fields`, `category_ids` and `rating`; validation failures and missing papers use the error envelope (ADR 0016).
     - `DELETE /api/v1/papers/{id}` — not implemented yet; semantics for notes and derived data are still to be defined.
-    - `GET /api/v1/papers/{id}/related`
+    - `GET /api/v1/papers/{id}/related` — graph-related papers from shared citations/categories, note and claim links and vector similarity, with reasons (ADR 0020).
     - Stub merge is an internal maintenance call (`PaperMergeRepository.merge_stub(stub_id, target_id)`), not an HTTP endpoint; matching stays manual and fuzzy candidates are suggestions only.
 - **Content**
-    - `GET /api/v1/sections/{id}`, `GET /api/v1/figures/{id}`; `GET /api/v1/figures/{id}/image` streams the crop from the blob store.
+    - `GET /api/v1/papers/{id}/outline` — ordered section summaries (`id`, `title`, `kind`, `order`, `chunk_count`) and ordered figure anchors (`id`, `label`, `caption`, `page`, `bbox`, `order`, `image_url`).
+    - `GET /api/v1/sections/{id}` — section metadata, reconstructed canonical `text` (ordered chunks de-duplicated through their spans with normalized whitespace restored) and the ordered `chunks` with `id`, `order`, `text`, `token_count`, `char_start`, `char_end`.
+    - `GET /api/v1/figures/{id}` — figure metadata (`label`, `caption`, `ocr_text`, `page`, `bbox`, `order`) and `image_url` (`null` when no crop exists); `GET /api/v1/figures/{id}/image` streams the PNG crop from the blob store.
+    - `GET /api/v1/papers/{id}/pdf` — streams the stored PDF (`application/pdf`) from the blob store.
+    - Figure crops and PDFs carry a strong content-hash `ETag`, honor `If-None-Match` (`304`) and single byte-range requests (`206`/`416`), and stream in bounded chunks; responses never expose blob storage coordinates or filesystem paths.
+    - `GET /api/v1/papers/{id}/references` and `GET /api/v1/papers/{id}/citations` — paginated outgoing and incoming citation listings (`items`, `limit`, `offset`, `total`) with paper summary fields, edge provenance `source` (`parsed` or `manual`) and optional `context`.
+    - Missing papers, sections, figures, PDFs, images and blobs use the `404` error envelope; corrupt stored blobs return `500 blob_corrupt` and blob storage failures `502 blob_store_error`.
 - **Notes**
     - `POST /api/v1/notes` — `201` with `{kind, title, body, parent: {type: paper|section|figure|note, id}, citations: [paper_id], links: [{type: SUPPORTS|CONTRADICTS|REFINES|RELATED_TO, note_id}]}`; `citations` and `links` default to `[]`. Creates the single `PART_OF` parent edge, the `WROTE` edge from the acting user (the seeded local user until auth exists), `CITES {source: "manual"}` edges to the cited papers and directed typed links between notes. Self-links are rejected.
     - `GET /api/v1/notes/{id}` — note fields, parent, direct citation paper ids, outgoing typed links, optional `detached_from_*` reattachment context, `category_ids` and the acting user's `rating` (`null` when unrated); `404` envelope if missing.
@@ -260,8 +275,9 @@ Conventions in ADR 0015. Base path `/api/v1`, JSON, OpenAPI generated by FastAPI
     - `PATCH /api/v1/categories/{id}` — partial update of `name`, `description` (explicit `null` clears it) and/or `parent_id` (explicit `null` moves the category to the root). Omitted fields are unchanged; self-parent returns `422`; reparenting cycles return `409 category_hierarchy_cycle`; missing categories or parent categories return `404`.
     - `DELETE /api/v1/categories/{id}` — leaf-only delete policy: returns `204` and removes the category together with its `SUBCATEGORY_OF` and `IN_CATEGORY` edges (papers and notes are never deleted), or `409 category_has_children` with the child category ids while child categories exist.
     - `POST /api/v1/papers/{id}/categories/{categoryId}` and `POST /api/v1/notes/{id}/categories/{categoryId}` — add membership idempotently and return `204`. `DELETE` on the same paths removes membership idempotently and returns `204`. Missing paper, note or category returns the `404` envelope.
-- **Search**
+- **Search and ask**
     - `GET /api/v1/search` (§5).
+    - `POST /api/v1/ask` — `{question, filters?}` returns `{answer, citations, evidence, trace}` from the bounded read-only agent loop (§5, ADR 0022). Validation failures use `422`; LLM upstream failure or timeout returns the `502` envelope.
 - **Conflicts**
     - `GET /api/v1/conflicts` — derived contradiction candidates between structured claims (ADR 0018), with filters for paper and within/cross-paper pairs; no stored candidates.
 - **Health**
@@ -281,6 +297,7 @@ Vue 3 + Vite + TypeScript, Vuetify 3, Vue Router, `@tanstack/vue-query` (ADR 001
 - `/categories` — category tree management and papers per category.
 - `/conflicts` — contradiction candidates between structured claims, with both quotes side by side and a confirm action (ADR 0018).
 - `/ingest` — upload/URL/identifier form and ingestion status list with errors and retry.
+- `/ask` **Research assistant** — question input, answer with citations/evidence and expandable trace (ADR 0022; after the backend endpoint).
 
 Development: the Vite dev server proxies `/api` to `http://localhost:8000`.
 
@@ -289,7 +306,7 @@ Development: the Vite dev server proxies `/api` to `http://localhost:8000`.
 Prerequisites: Podman with a compose provider (`podman compose`, or `podman-compose`), `uv`, Python 3.12+, `pnpm`, Node LTS.
 
 - `infra/compose.yaml` runs `neo4j` (5 community, named volume), `rustfs` (S3-compatible object store, named volume) and `grobid`; the one-shot `rustfs-init` service waits for RustFS health and creates the configured bucket. Ports bind to `127.0.0.1`. On SELinux hosts, extra bind mounts need `:Z` relabeling.
-- Configuration is environment-based with the `EULE_` prefix, loaded from a root `.env` file (see `.env.example`); secrets are never committed: Neo4j password, RustFS access/secret keys, `EULE_MISTRAL_API_KEY`, embedding provider key. Compose reads the same root `.env` via `--env-file`.
+- Configuration is environment-based with the `EULE_` prefix, loaded from a root `.env` file (see `.env.example`); secrets are never committed: Neo4j password, RustFS access/secret keys, `EULE_MISTRAL_API_KEY`, embedding provider key, `EULE_LLM_API_KEY`. Compose reads the same root `.env` via `--env-file`.
 - Development runs on the host: API (`uv run fastapi dev`), worker (`uv run huey_consumer ...`), frontend (`pnpm dev`).
 - Storage: Neo4j data volume; blob store selected by `EULE_BLOB_BACKEND` — the local stack and `.env.example` use `s3` against RustFS on the `rustfs_data` volume, while `filesystem` remains supported for offline/tests with `EULE_BLOB_DIR` (default `var/blobs`). Both backends share the content-addressed SHA-256 contract: writes hash into a bounded temporary spool before upload, reads verify against the key before streaming, duplicate writes are idempotent, and missing/corrupt blobs raise typed errors (ADR 0019). SQLite queue/job database (`EULE_QUEUE_DB_PATH`, default `var/queue.db`, not backed up) uses WAL mode and short transactions so the API and worker share it; losing it only loses pending jobs and operational job history.
 - Backups: `neo4j-admin database dump` through the compose service plus the RustFS data volume (or `EULE_BLOB_DIR` when using the filesystem backend).
@@ -303,10 +320,11 @@ The environment variable reference lives in [Configuration](operations/configura
 ## 10. Open questions / follow-up issues
 
 - Zotero integration (Web API vs local API), sync direction, `zotero_key` identity (ADR 0012).
-- LLM layer: paper/section summaries, RAG Q&A with citations, LLM reference extraction for the OCR path. Claim extraction, evidence gates and the retrieval support check are decided in ADR 0017; contradiction surfacing in ADR 0018.
+- LLM layer: paper/section summaries and LLM reference extraction for the OCR path remain open; claim extraction, evidence gates and the retrieval support check are decided in ADR 0017, contradiction surfacing in ADR 0018, the provider boundary in ADR 0021 and agentic Q&A in ADR 0022.
 - Authentication, user management, OIDC (ADR 0006).
 - Concrete embedding provider/model and dimensions for the first baseline; evaluation of candidates on the seed query set (registry, provider boundary, `openai_compatible` adapter and backfill are implemented; the model choice remains configuration, not code).
-- Reranking and query expansion.
+- Reranking and query expansion (evaluated tune-ups for anchors; ADR 0020–0022).
+- Multi-turn `/ask` conversations and the Personalized PageRank walk variant.
 - Image-example search and page-image embeddings.
 - Graph visualization UI.
 - Containerization and cloud deployment.
