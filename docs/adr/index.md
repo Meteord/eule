@@ -30,6 +30,7 @@ Decisions are recorded following [ADR 0001](0001-record-architecture-decisions.m
 | [0024](0024-figure-section-association.md)            | Figure-to-section association for inline placement                       | Accepted                                                 |
 | [0025](0025-containerized-local-stack.md)             | Containerize the full local stack                                        | Accepted                                                 |
 | [0026](0026-web-page-sources-and-citations.md)        | Web page sources and citations                                           | Accepted                                                 |
+| [0027](0027-reference-entries-mentions-and-claims.md) | Reference entries, citation mentions and evidence-linked claims          | Accepted                                                 |
 
 ## Adding a decision
 
